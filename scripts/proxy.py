@@ -55,7 +55,10 @@ class Handler(socketserver.StreamRequestHandler):
     def http(self, first):
         head = first
         while not head.endswith(b"\r\n\r\n"):
-            head += self.rfile.read(1)
+            byte = self.rfile.read(1)
+            if not byte:
+                return None
+            head += byte
         lines = head.decode().split("\r\n")
         token = base64.b64encode(USER + b":" + PASSWORD).decode()
         if f"Proxy-Authorization: Basic {token}" not in lines:

@@ -11,12 +11,4 @@ jobs:
           bash scripts/ssh-fixture.sh > fixture.env
           cat fixture.env >> "$GITHUB_ENV"
           echo "SWELL_HELPER=$(swift build --show-bin-path)/swell-helper" >> "$GITHUB_ENV"
-      - run: |
-          swift test --skip-build --filter testKeyLoginShellAndHealth > out.txt 2>&1 &
-          sleep 14
-          ps axfww | tail -30
-          ls -laR /tmp/swell-[0-9]* || true
-          for p in $(pgrep -x ssh); do echo "== $p $(tr '\0' ' ' < /proc/$p/cmdline)"; ls -l /proc/$p/fd; cat /proc/$p/wchan; echo; done
-          for p in $(pgrep xctest); do echo "== $p"; ls -l /proc/$p/fd; done
-          wait || true
-          cat out.txt | head -80
+      - run: swift test --skip-build 2>&1 | grep -v "TRACE exists"

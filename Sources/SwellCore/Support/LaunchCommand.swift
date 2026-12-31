@@ -58,7 +58,7 @@ extension LaunchCommand {
                 let exited = DispatchSemaphore(value: 0)
                 process.terminationHandler = { _ in exited.signal() }
                 do {
-                    try process.run()
+                    try DispatchQueue.main.sync { try process.run() }
                 } catch {
                     continuation.resume(throwing: error)
                     return

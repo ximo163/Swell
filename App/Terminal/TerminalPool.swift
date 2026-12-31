@@ -87,7 +87,20 @@ struct TerminalHost: NSViewRepresentable {
     @MainActor final class Coordinator {
         var theme: TerminalTheme?
         var shown: UUID?
-        var wasFocused = false
+        var wantsFocus = false
+
+        /// 把键盘交给终端。卡片或抽屉淡出结束时，SwiftUI 会把焦点收走，所以动画之后要再确认；
+        /// 用户已经在别的输入框里打字时不抢。
+        func claimFocus(for view: NSView) {
+            for delay in [0, 0.2, 0.6] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak view] in
+                    guard let self, self.wantsFocus, let view, let window = view.window, window.firstResponder !== view,
+                        !(window.firstResponder is NSText)
+                    else { return }
+                    window.makeFirstResponder(view)
+                }
+            }
+        }
     }
 
     func makeNSView(context: Context) -> NSView { NSView() }
@@ -108,11 +121,10 @@ struct TerminalHost: NSViewRepresentable {
         }
         if view.font.pointSize != fontSize { view.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular) }
         // 刚打开、切换页签、或者关掉抽屉时，把键盘还给终端。
-        if isFocused, isNew || context.coordinator.shown != tab.id || !context.coordinator.wasFocused {
-            DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
-        }
+        let shouldClaim = isFocused && (isNew || context.coordinator.shown != tab.id || !context.coordinator.wantsFocus)
         context.coordinator.shown = tab.id
-        context.coordinator.wasFocused = isFocused
+        context.coordinator.wantsFocus = isFocused
+        if shouldClaim { context.coordinator.claimFocus(for: view) }
     }
 }
 

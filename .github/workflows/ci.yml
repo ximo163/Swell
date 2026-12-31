@@ -91,13 +91,18 @@ jobs:
       - name: 和访达互拖
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          mkdir -p "$HOME/SwellDrag" && echo "hello from finder" > "$HOME/SwellDrag/drag-in.txt"
+          mkdir -p "$HOME/SwellDrag" "$HOME/SwellDrop"
+          echo "hello from finder" > "$HOME/SwellDrag/drag-in.txt"
+          open "$HOME/SwellDrop" && sleep 3
+          osascript -e 'tell application "Finder" to set bounds of front window to {470, 440, 1010, 768}'
           open "$HOME/SwellDrag" && sleep 3
           osascript -e 'tell application "Finder" to set bounds of front window to {0, 470, 440, 768}'
+          screencapture -v -V 60 build/shots/drag.mov &
           bash scripts/ui-test.sh test4DragWithFinder
-          ls -la "$HOME/Desktop"
+          wait || true
+          ls -la "$HOME/SwellDrop"
           sudo grep "hello from finder" /Users/swelltest/溪流/drag-in.txt
-          grep "hello from finder" "$HOME/Desktop/drag-in.txt"
+          grep "hello from finder" "$HOME/SwellDrop/drag-in.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

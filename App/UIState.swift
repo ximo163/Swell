@@ -58,11 +58,11 @@ enum Format {
     static func percent(_ value: Double?) -> String { value.map { "\(Int(($0 * 100).rounded()))%" } ?? "–" }
 
     static func bytes(_ value: Int64) -> String {
-        value.formatted(.byteCount(style: .file).locale(Localization.shared.language.locale))
+        value.formatted(.byteCount(style: .file, spellsOutZero: false).locale(Localization.shared.language.locale))
     }
 
     static func memory(_ value: Int64) -> String {
-        value.formatted(.byteCount(style: .memory).locale(Localization.shared.language.locale))
+        value.formatted(.byteCount(style: .memory, spellsOutZero: false).locale(Localization.shared.language.locale))
     }
 
     static func speed(_ value: Double?) -> String { value.map { bytes(Int64($0)) + "/s" } ?? "–" }
@@ -73,6 +73,7 @@ enum Format {
         guard let seconds else { return "–" }
         let hours = Int(seconds) / 3600
         if hours >= 24 { return tr("{0} 天 {1} 小时", hours / 24, hours % 24) }
+        if hours == 0 { return tr("{0} 分钟", Int(seconds) / 60) }
         return tr("{0} 小时 {1} 分", hours, Int(seconds) / 60 % 60)
     }
 

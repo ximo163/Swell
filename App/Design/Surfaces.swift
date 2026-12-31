@@ -80,6 +80,7 @@ struct CardOverlay<Content: View>: View {
                         .shadow(color: Palette.shadow.opacity(0.16), radius: 24, y: 14)
                 }
                 .modifier(Jelly(squash: still ? 0 : squash, anchor: .bottom))
+                .geometryGroup()
                 .offset(y: still ? 0 : height)
                 .padding(24)
         }

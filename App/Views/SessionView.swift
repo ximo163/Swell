@@ -67,15 +67,20 @@ struct SessionView: View {
                 }
             }
             .frame(width: panel == .files ? 390 : 330)
-            .frame(maxHeight: panel == .health ? 440 : .infinity)
+            .frame(maxHeight: panel == .health ? healthHeight : .infinity)
             .frame(maxHeight: .infinity, alignment: .top)
             .padding(.top, WaterLine.height + 6).padding([.trailing, .bottom], 10)
             .onExitCommand { ui.panel = nil }
+            // 底板和里面的内容作为一个整体滑动；不加的话各算各的，文字会跑出边缘。
+            .geometryGroup()
             .transition(.move(edge: .trailing))
             // 每个抽屉是独立的一块：换的时候旧的滑走，新的滑进来。
             .id(panel)
         }
     }
+
+    /// 只有 Linux 服务器有流量那一行。
+    private var healthHeight: CGFloat { sample == nil ? 110 : sample?.received == nil ? 366 : 390 }
 
     // MARK: 断线
 
@@ -197,7 +202,7 @@ private struct SessionBar: View {
             ForEach(session.terminals) { tab in
                 Button { session.activeTerminal = tab.id } label: { Text("\(tab.number)").font(Typeface.figure(12)) }
                     .buttonStyle(.quiet(isOn: session.activeTerminal == tab.id))
-                    .accessibilityLabel(tr("终端 {0}", tab.number))
+                    .accessibilityLabel(tr("终端 {0}", tab.number)).accessibilityIdentifier("bar.terminal.\(tab.number)")
                     .contextMenu { Button(tr("关闭终端")) { session.closeTerminal(tab.id) } }
                     .transition(.scale(scale: 0.4).combined(with: .opacity))
             }

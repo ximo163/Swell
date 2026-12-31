@@ -118,6 +118,7 @@ extension Strings {
         "内存": "Memory",
         "磁盘": "Disk",
         "{0} 天 {1} 小时": "{0} d {1} h",
+        "{0} 分钟": "{0} min",
         "{0} 小时 {1} 分": "{0} h {1} min",
         "取消": "Cancel",
         "「{0}」已经在服务器上了": "“{0}” is already on the server",

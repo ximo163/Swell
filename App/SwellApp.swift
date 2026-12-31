@@ -139,7 +139,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("~/.config/swell/config.vault").font(Typeface.code()).textSelection(.enabled)
                     Text(tr("已加密。密钥在这台 Mac 的登录钥匙串里，拷到别的电脑打不开。"))
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

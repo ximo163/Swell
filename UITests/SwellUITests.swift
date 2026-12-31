@@ -121,8 +121,10 @@ final class SwellUITests: XCTestCase {
         // 第二个终端
         wait("bar.newTerminal").click()
         Thread.sleep(forTimeInterval: 2)
-        app.typeText("echo second; exit\n")
-        shoot("09-second-terminal-closing")
+        app.typeText("echo second\n")
+        shoot("09-two-terminals")
+        app.typeText("exit\n")
+        XCTAssertTrue(element("bar.terminal.2").waitForNonExistence(timeout: 10), "exit 之后那一页应当自己关掉")
         app.terminate()
     }
 
@@ -199,8 +201,9 @@ final class SwellUITests: XCTestCase {
         shoot("21-dragged-in")
 
         app.activate()
-        let desktop = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 1)).withOffset(CGVector(dx: 0, dy: 60))
-        element("file.drag-in.txt").coordinate(withNormalizedOffset: middle).press(forDuration: 0.6, thenDragTo: desktop)
+        // 外面已经在 Swell 窗口右下方露出一个空的访达窗口。
+        let target = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 1)).withOffset(CGVector(dx: 0, dy: 90))
+        element("file.drag-in.txt").coordinate(withNormalizedOffset: middle).press(forDuration: 0.6, thenDragTo: target)
         Thread.sleep(forTimeInterval: 5)
         let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screen.name = "22-dragged-out"

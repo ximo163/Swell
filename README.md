@@ -4,6 +4,10 @@ macOS 上的原生 SSH 客户端，SwiftUI 编写。终端为主，文件、端�
 
 <img src="design/icon.svg" width="120" alt="Swell 图标：一条弯成 S 形的溪流">
 
+| 浅色 | 深色 |
+|---|---|
+| ![浅色界面，右侧抽屉里是文件列表和传输记录](docs/images/light.png) | ![深色界面，右侧抽屉里是文件列表](docs/images/dark.png) |
+
 - 用系统自带的 `ssh` 连接，`~/.ssh/config`、ssh-agent、已有密钥照常生效
 - 拖进来就上传，双击就下载；支持文件夹
 - 服务器忙不忙，看标题栏下面那条水面线
@@ -23,7 +27,11 @@ macOS 上的原生 SSH 客户端，SwiftUI 编写。终端为主，文件、端�
 xattr -dr com.apple.quarantine /Applications/Swell.app
 ```
 
+更新到新版本后第一次打开，系统会要登录密码来读取钥匙串，点“始终允许”。
+
 ## 文档
 
 - [功能说明](specs/product.md)
 - [架构和取舍](docs/architecture.md)、[编译和测试](docs/development.md)、[设计语言](docs/design.md)
+
+终端控件用的是 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm)（MIT）。

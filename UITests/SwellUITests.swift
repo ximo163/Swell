@@ -152,6 +152,17 @@ final class SwellUITests: XCTestCase {
         settings.name = "14-settings"
         settings.lifetime = .keepAlways
         add(settings)
+
+        // 换语言立即生效，不用重启。
+        element("language").click()
+        app.menuItems["繁體中文"].firstMatch.click()
+        let deadline = Date().addingTimeInterval(5)
+        while !element("bar.files").label.contains("檔案"), Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(element("bar.files").label.contains("檔案"), element("bar.files").label)
+        let switched = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        switched.name = "15-switched-language"
+        switched.lifetime = .keepAlways
+        add(switched)
         app.terminate()
     }
 

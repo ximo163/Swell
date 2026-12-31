@@ -1,0 +1,85 @@
+# XcodeGen 的工程描述：`xcodegen generate` 生成 Swell.xcodeproj（不提交）。
+name: Swell
+options:
+  bundleIdPrefix: io.github.ximo163
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    # 没有开发者证书，用本机临时签名。
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+
+packages:
+  SwellCore:
+    path: .
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    exactVersion: 1.99.7
+
+targets:
+  Swell:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - package: SwellCore
+        product: SwellCore
+      - package: SwiftTerm
+        product: SwiftTerm
+      - target: swell-helper
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.ximo163.swell
+        PRODUCT_NAME: Swell
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # 要启动系统的 ssh、读写 ~/.ssh 和 ~/.config，不能进沙盒。
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: NO
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        # 译文在代码里，这里声明支持的语言，系统菜单和“打开”面板才会跟着换。
+        CFBundleLocalizations: [zh-Hans, zh-Hant, en]
+        LSApplicationCategoryType: public.app-category.developer-tools
+        NSHumanReadableCopyright: ""
+
+  swell-helper:
+    type: tool
+    platform: macOS
+    sources: [Sources/swell-helper]
+    dependencies:
+      - package: SwellCore
+        product: SwellCore
+
+  SwellUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [UITests]
+    dependencies:
+      - target: Swell
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Swell:
+    build:
+      targets:
+        Swell: all
+        SwellUITests: [test]
+    test:
+      targets: [SwellUITests]

@@ -1,0 +1,324 @@
+import XCTest
+
+@testable import SwellCore
+
+final class PlanTests: XCTestCase {
+    private func plan(_ target: Server, _ all: [Server] = []) throws -> SSHPlan {
+        SSHPlan(
+            hops: try SSHPlan.hops(to: target, in: all), directory: URL(fileURLWithPath: "/tmp/it's 100%"), helperPath: "/App/swell-helper",
+            baseEnvironment: ["PATH": "/bin", "SWELL_LEAK": "1"], askSocket: "/tmp/ask", token: "T")
+    }
+
+    func testOurSettingsComeBeforeTheUsersOwn() throws {
+        var server = Server(address: "example.com", port: 2222, user: "root")
+        server.login = Login(method: .key, keyPath: "~/.ssh/100%key")
+        let text = try plan(server).configText(0)
+        XCTAssertTrue(text.contains("User root\nPort 2222\n"))
+        XCTAssertTrue(text.contains("IdentityFile \"~/.ssh/100%%key\"\nIdentitiesOnly yes"))
+        XCTAssertLessThan(text.range(of: "User root")!.lowerBound, text.range(of: "Include ~/.ssh/config")!.lowerBound)
+        XCTAssertFalse(text.contains("ProxyCommand"))
+    }
+
+    func testBlankUserAndPortAreLeftToSSH() throws {
+        let text = try plan(Server(address: "alias")).configText(0)
+        XCTAssertFalse(text.contains("User "))
+        XCTAssertFalse(text.contains("Port "))
+    }
+
+    func testProxyCommandQuotesTheHelperAndKeepsPasswordsOut() throws {
+        var server = Server(address: "example.com")
+        server.route = Route(kind: .socks5, host: "127.0.0.1", port: 1080, user: "me", password: "secret")
+        let plan = try plan(server)
+        XCTAssertTrue(plan.configText(0).contains("ProxyCommand '/App/swell-helper' proxy socks5 '127.0.0.1' 1080 login %h %p"))
+        XCTAssertFalse(plan.configText(0).contains("secret"))
+        XCTAssertFalse("\(plan.master)".contains("secret"))
+    }
+
+    func testJumpChainGoesFromTheOutermostHop() throws {
+        let first = Server(name: "a", address: "a.example")
+        var second = Server(name: "b", address: "b.example")
+        second.route = Route(kind: .jump, jumpID: first.id)
+        var third = Server(name: "c", address: "c.example")
+        third.route = Route(kind: .jump, jumpID: second.id)
+        let plan = try plan(third, [first, second, third])
+        XCTAssertEqual(plan.hops.map(\.name), ["a", "b", "c"])
+        XCTAssertFalse(plan.configText(0).contains("ProxyCommand"))
+        // 路径里的单引号和百分号都要活着穿过 shell 和 ssh 两层。
+        XCTAssertTrue(plan.configText(2).contains(
+            "ProxyCommand env SWELL_HOP=\(second.id.uuidString) /usr/bin/ssh -F '/tmp/it'\\''s 100%%/1.conf' -W '[%h]:%p' -- 'b.example'"))
+    }
+
+    func testBrokenJumpChainsAreRefused() {
+        var a = Server(name: "a", address: "a")
+        var b = Server(name: "b", address: "b")
+        a.route = Route(kind: .jump, jumpID: b.id)
+        XCTAssertThrowsError(try SSHPlan.hops(to: a, in: [a]))
+        b.route = Route(kind: .jump, jumpID: a.id)
+        XCTAssertThrowsError(try SSHPlan.hops(to: a, in: [a, b]))
+    }
+
+    func testChannelsNeverAuthenticateOnTheirOwn() throws {
+        let plan = try plan(Server(address: "example.com"))
+        for command in [plan.shell, plan.sftp, plan.exec("true")] {
+            XCTAssertTrue(command.arguments.contains("ProxyCommand=false"))
+            XCTAssertNil(command.environment["SSH_ASKPASS"])
+            XCTAssertNil(command.environment["SWELL_LEAK"])
+        }
+    }
+
+    func testForwardArgumentsStayOnLoopback() {
+        XCTAssertEqual(Forward(listenPort: 8080, targetHost: "db", targetPort: 5432).sshArguments, ["-L", "127.0.0.1:8080:db:5432"])
+        XCTAssertEqual(Forward(listenPort: 8080, targetHost: "::1", targetPort: 80).sshArguments, ["-L", "127.0.0.1:8080:[::1]:80"])
+        XCTAssertEqual(Forward(kind: .dynamic, listenPort: 1080).sshArguments, ["-D", "127.0.0.1:1080"])
+    }
+}
+
+final class ServerTests: XCTestCase {
+    func testValuesThatCouldInjectOptionsAreRefused() {
+        for address in ["-oProxyCommand=x", "a b", "a\nProxyCommand x", "a'b", "$(x)", ""] {
+            XCTAssertFalse(Server(address: address).problems.isEmpty, address)
+        }
+        for address in ["example.com", "192.168.1.1", "2001:db8::1", "my_host-1"] {
+            XCTAssertTrue(Server(address: address).problems.isEmpty, address)
+        }
+    }
+
+    func testRouteAndForwardProblems() {
+        var server = Server(address: "a")
+        server.route = Route(kind: .http, host: "p", port: nil)
+        XCTAssertEqual(server.problems.count, 1)
+        server.route = Route(kind: .jump, jumpID: server.id)
+        XCTAssertEqual(server.problems.count, 1)
+        XCTAssertFalse(Forward(listenPort: 70000, targetPort: 1).problems.isEmpty)
+        XCTAssertTrue(Forward(kind: .dynamic, listenPort: 1080).problems.isEmpty)
+    }
+}
+
+final class PromptTests: XCTestCase {
+    func testHostKey() {
+        let prompt = """
+            The authenticity of host '[127.0.0.1]:2222 ([127.0.0.1]:2222)' can't be established.
+            ED25519 key fingerprint is SHA256:abcDEF123+/=.
+            This key is not known by any other names.
+            Are you sure you want to continue connecting (yes/no/[fingerprint])?
+            """
+        XCTAssertEqual(AskPrompt(prompt), .hostKey(algorithm: "ED25519", fingerprint: "SHA256:abcDEF123+/="))
+        XCTAssertEqual(
+            AskPrompt(prompt.replacingOccurrences(of: "fingerprint is ", with: "fingerprint is: ")),
+            .hostKey(algorithm: "ED25519", fingerprint: "SHA256:abcDEF123+/="))
+    }
+
+    func testSecrets() {
+        XCTAssertEqual(AskPrompt("root@example.com's password: "), .password)
+        XCTAssertEqual(AskPrompt("(root@example.com) Password: "), .password)
+        XCTAssertEqual(AskPrompt("Enter passphrase for key '/Users/me/.ssh/id_ed25519': "), .passphrase)
+        XCTAssertEqual(AskPrompt("(root@example.com) Verification code: "), .other("(root@example.com) Verification code:"))
+        XCTAssertEqual(AskPrompt("One-time password (OATH) for `me': "), .other("One-time password (OATH) for `me':"))
+    }
+
+    func testFailuresFromTheHelperKeepTheirArguments() {
+        let line = SocketError("找不到代理服务器 {0}", "proxy.example").line
+        let failure = SSHFailure.explain("\(line)\nConnection closed by UNKNOWN port 65535\n")
+        XCTAssertTrue(failure.message.contains("proxy.example"))
+        XCTAssertFalse(failure.isGeneric)
+        XCTAssertTrue(SSHFailure.explain("something odd").isGeneric)
+    }
+}
+
+final class HealthTests: XCTestCase {
+    private func frame(_ text: String, time: Double) -> HealthFrame {
+        var parser = HealthFrameParser()
+        for event in parser.feed(Data("@pong\n\(text)\n@end\n".utf8)) {
+            if case .frame(var frame) = event {
+                frame.time = time
+                return frame
+            }
+        }
+        fatalError("没有得到一帧")
+    }
+
+    private func linux(cpu: String, received: Int, sent: Int, time: Double) -> HealthFrame {
+        frame(
+            """
+            @cpu
+            cpu  \(cpu)
+            @mem
+            MemTotal:        8000000 kB
+            MemFree:          500000 kB
+            MemAvailable:    2000000 kB
+            @load
+            1.25 0.80 0.60 2/345 6789
+            @uptime
+            93784.12 180000.00
+            @net
+            Inter-|   Receive                                                |  Transmit
+             face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets
+                lo: 999999999 1 0 0 0 0 0 0 999999999 1 0 0 0 0 0 0
+              eth0: \(received) 1 0 0 0 0 0 0 \(sent) 1 0 0 0 0 0 0
+            docker0: 5555555 1 0 0 0 0 0 0 5555555 1 0 0 0 0 0 0
+            @cores
+            4
+            @disk
+            /dev/sda1 100000 90000 6000 94% /
+            """, time: time)
+    }
+
+    func testLinuxSample() throws {
+        let before = linux(cpu: "100 0 100 800 0 0 0 0 0 0", received: 1000, sent: 500, time: 10)
+        let after = linux(cpu: "130 0 130 860 10 0 0 0 0 0", received: 21000, sent: 4500, time: 12)
+        XCTAssertNil(HealthSample(before, previous: nil).cpu)
+        let sample = HealthSample(after, previous: before)
+        XCTAssertEqual(try XCTUnwrap(sample.cpu), 60.0 / 130.0, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(sample.memory), 0.75, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(sample.disk), 0.9375, accuracy: 0.0001)
+        XCTAssertEqual(sample.load, 1.25)
+        XCTAssertEqual(sample.cores, 4)
+        XCTAssertEqual(sample.uptime, 93784.12)
+        XCTAssertEqual(sample.received, 10000)
+        XCTAssertEqual(sample.sent, 2000)
+        XCTAssertEqual(sample.level, .busy)
+        XCTAssertEqual(sample.concern, .disk)
+    }
+
+    func testMacSample() throws {
+        let sample = HealthSample(
+            frame(
+                """
+                @pscpu
+                 %CPU
+                 80.0
+                 120.0
+                @memsize
+                17179869184
+                @vmstat
+                Mach Virtual Memory Statistics: (page size of 16384 bytes)
+                Pages free:                               10000.
+                Pages wired down:                        100000.
+                Anonymous pages:                         300000.
+                Pages occupied by compressor:            124288.
+                @load
+                { 2.50 2.00 1.50 }
+                @boot
+                { sec = 1700000000, usec = 0 } Tue Nov 14 22:13:20 2023
+                1700003600
+                @cores
+                8
+                @disk
+                /dev/disk3s1s1 1000 200 800 20% /
+                """, time: 1), previous: nil)
+        XCTAssertEqual(try XCTUnwrap(sample.cpu), 0.25, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(sample.memory), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(sample.load, 2.5)
+        XCTAssertEqual(sample.uptime, 3600)
+        XCTAssertEqual(try XCTUnwrap(sample.disk), 0.2, accuracy: 0.0001)
+        XCTAssertNil(sample.concern)
+    }
+
+    func testFramesSplitAcrossChunks() {
+        var parser = HealthFrameParser()
+        var frames = 0
+        for byte in Data("noise from .bashrc\n@pong\n@load\n1 2 3\n@end\n@pong\n@end\n".utf8) {
+            for event in parser.feed(Data([byte])) { if case .frame = event { frames += 1 } }
+        }
+        XCTAssertEqual(frames, 2)
+    }
+
+    func testProbeCanBeSingleQuoted() { XCTAssertFalse(HealthProbe.script.contains("'")) }
+}
+
+final class SFTPPacketTests: XCTestCase {
+    func testAttributesWithEveryField() throws {
+        var writer = SFTPWriter()
+        writer.uint32(0x8000_000F)
+        writer.uint64(5_000_000_000)
+        writer.uint32(501)
+        writer.uint32(20)
+        writer.uint32(0o100644)
+        writer.uint32(1)
+        writer.uint32(1_700_000_000)
+        writer.uint32(1)
+        writer.string("x@y")
+        writer.string("z")
+        var reader = SFTPReader(writer.data)
+        let attributes = try reader.attributes()
+        XCTAssertEqual(attributes.size, 5_000_000_000)
+        XCTAssertTrue(attributes.isRegularFile)
+        XCTAssertEqual(attributes.modified, Date(timeIntervalSince1970: 1_700_000_000))
+        XCTAssertEqual(reader.remaining, 0)
+    }
+
+    func testTruncatedPacketsThrow() {
+        var reader = SFTPReader(Data([0, 0, 0, 9, 1]))
+        XCTAssertThrowsError(try reader.bytes())
+    }
+
+    func testPaths() {
+        XCTAssertEqual(RemotePath.join("/", "a"), "/a")
+        XCTAssertEqual(RemotePath.join("/a", "b"), "/a/b")
+        XCTAssertEqual(RemotePath.parent("/a/b"), "/a")
+        XCTAssertEqual(RemotePath.parent("/a"), "/")
+        XCTAssertEqual(RemotePath.name("/a/b"), "b")
+    }
+
+    @MainActor func testFreeNames() {
+        XCTAssertEqual(FileBrowser.free("a.txt") { _ in false }, "a.txt")
+        XCTAssertEqual(FileBrowser.free("a.txt") { ["a.txt", "a 2.txt"].contains($0) }, "a 3.txt")
+        XCTAssertEqual(FileBrowser.free(".env") { $0 == ".env" }, ".env 2")
+        XCTAssertEqual(FileBrowser.free("folder") { $0 == "folder" }, "folder 2")
+    }
+}
+
+#if canImport(CryptoKit)
+final class VaultTests: XCTestCase {
+    private final class MemoryKeys: KeyStore, @unchecked Sendable {
+        var key: Data?
+        func read() throws -> Data? { key }
+        func create() throws -> Data {
+            key = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+            return key!
+        }
+    }
+
+    private var folder: URL!
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    }
+
+    private func config() -> SwellConfig {
+        var config = SwellConfig()
+        var server = Server(name: "prod", address: "secret-host.example", user: "root")
+        server.login = Login(method: .password, password: "hunter2-密码")
+        config.servers = [server]
+        return config
+    }
+
+    func testRoundTripIsEncryptedAndPrivate() throws {
+        let vault = Vault(url: folder.appendingPathComponent("config.vault"), keys: MemoryKeys())
+        XCTAssertEqual(try vault.load(), SwellConfig())
+        try vault.save(config())
+        XCTAssertEqual(try vault.load(), config())
+        let text = try String(contentsOf: vault.url, encoding: .utf8)
+        for secret in ["hunter2", "secret-host", "prod"] { XCTAssertFalse(text.contains(secret)) }
+        let mode = try FileManager.default.attributesOfItem(atPath: vault.url.path)[.posixPermissions] as? Int
+        XCTAssertEqual(mode, 0o600)
+    }
+
+    @MainActor func testWrongKeyLocksInsteadOfOverwriting() async throws {
+        let url = folder.appendingPathComponent("config.vault")
+        try Vault(url: url, keys: MemoryKeys()).save(config())
+        let original = try Data(contentsOf: url)
+
+        let library = ServerLibrary(storage: ConfigStorage(vault: Vault(url: url, keys: MemoryKeys())))
+        await library.load()
+        guard case .locked = library.state else { return XCTFail("应当锁住") }
+        library.save(Server(address: "new"))
+        XCTAssertEqual(try Data(contentsOf: url), original)
+
+        await library.startOver()
+        XCTAssertEqual(library.state, .ready)
+        let kept = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        XCTAssertEqual(try kept.map { try Data(contentsOf: $0) }, [original])
+    }
+}
+#endif

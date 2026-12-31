@@ -1,5 +1,29 @@
 # Swell
 
-macOS 上的原生 SSH 客户端，SwiftUI 编写。第一期正在开发。
+macOS 上的原生 SSH 客户端，SwiftUI 编写。终端为主，文件、端口转发、健康状态都收在右侧抽屉里，用时才出来。
 
 <img src="design/icon.svg" width="120" alt="Swell 图标：一条弯成 S 形的溪流">
+
+- 用系统自带的 `ssh` 连接，`~/.ssh/config`、ssh-agent、已有密钥照常生效
+- 拖进来就上传，双击就下载；支持文件夹
+- 服务器忙不忙，看标题栏下面那条水面线
+- SOCKS5、HTTP 代理和跳板机；本地、远程、动态端口转发
+- 配置加密存在 `~/.config/swell/`，密钥在这台 Mac 的登录钥匙串里
+- 简体中文、繁體中文、English
+
+需要 macOS 14 或更新。
+
+## 安装
+
+在 [Actions](../../actions/workflows/ci.yml) 里打开最近一次成功的运行，下载 `Swell`，解压后拖进“应用程序”。
+
+目前没有苹果开发者签名，第一次打开会被拦住。先运行下面这句，再打开：
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Swell.app
+```
+
+## 文档
+
+- [功能说明](specs/product.md)
+- [架构和取舍](docs/architecture.md)、[编译和测试](docs/development.md)、[设计语言](docs/design.md)

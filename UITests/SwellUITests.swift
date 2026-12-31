@@ -196,7 +196,8 @@ final class SwellUITests: XCTestCase {
 
         app.activate()
         let desktop = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 1)).withOffset(CGVector(dx: 0, dy: 60))
-        element("file.from-terminal.txt").press(forDuration: 0.6, thenDragTo: desktop)
+        element("file.from-terminal.txt").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.6, thenDragTo: desktop)
         Thread.sleep(forTimeInterval: 5)
         let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screen.name = "22-dragged-out"

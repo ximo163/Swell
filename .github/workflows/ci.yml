@@ -46,6 +46,7 @@ jobs:
       - run: brew install xcodegen
       - run: xcodegen generate
       - name: 编译
+        id: build
         run: |
           set -o pipefail
           xcodebuild build-for-testing -project Swell.xcodeproj -scheme Swell -configuration Release \
@@ -72,12 +73,12 @@ jobs:
       - name: 主流程（浅色、中文，减弱动态效果）
         run: bash scripts/ui-test.sh test1MainFlow
       - name: 重新打开（深色、英文）
-        if: success() || failure()
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
           bash scripts/ui-test.sh test2ReopenInEnglish
       - name: 动画（录屏）
-        if: success() || failure()
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'
           # GitHub 的机器默认打开了“减弱动态效果”，关掉才看得到弹性和水波。
@@ -88,7 +89,7 @@ jobs:
           bash scripts/ui-test.sh test3Motion
           wait || true
       - name: 和访达互拖
-        if: success() || failure()
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           mkdir -p "$HOME/SwellDrag" && echo "hello from finder" > "$HOME/SwellDrag/drag-in.txt"
           open "$HOME/SwellDrag" && sleep 3

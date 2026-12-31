@@ -11,23 +11,18 @@ final class PipedProcess: @unchecked Sendable {
     let output: AsyncStream<Data>
     private let sink: AsyncStream<Data>.Continuation
     private let exit: AsyncStream<Void>
-    private let process: Process
-    private let stdin = Pipe()
-    private let stdout = Pipe()
-    private let stderr = Pipe()
-    private let writer = DispatchQueue(label: "swell.pipe.write")
+    private let exitSink: AsyncStream<Void>.Continuation
+    private let command: LaunchCommand
+    private let child = Locked<ChildProcess?>(nil)
     private let errors = Locked(Data())
-    private let inputClosed = Locked(false)
+    private let writer = DispatchQueue(label: "swell.pipe.write")
+    /// 写入和关闭都排在 `writer` 上，不会写到已经关掉的描述符。关掉之后为 nil。
+    private let input = Locked<Int32?>(nil)
 
     init(_ command: LaunchCommand) {
-        process = command.makeProcess()
+        self.command = command
         (output, sink) = AsyncStream.makeStream(of: Data.self)
-        let (exit, exitSink) = AsyncStream.makeStream(of: Void.self)
-        self.exit = exit
-        process.terminationHandler = { _ in exitSink.finish() }
-        process.standardInput = stdin
-        process.standardOutput = stdout
-        process.standardError = stderr
+        (exit, exitSink) = AsyncStream.makeStream(of: Void.self)
     }
 
     /// 等进程真正退出。不能拿“输出流结束”代替：`ssh -N` 登录成功后会把自己的标准输出关掉。
@@ -39,59 +34,51 @@ final class PipedProcess: @unchecked Sendable {
     func clearErrors() { errors.with { $0 = Data() } }
 
     func start() throws {
+        let stdin = try PipeEnds()
+        let stdout = try PipeEnds()
+        let stderr = try PipeEnds()
+        defer { for end in [stdin.reading, stdout.writing, stderr.writing] { close(end) } }
+        let child: ChildProcess
         do {
-            try process.run()
+            child = try ChildProcess(command, input: stdin.reading, output: stdout.writing, errors: stderr.writing)
         } catch {
+            for end in [stdin.writing, stdout.reading, stderr.reading] { close(end) }
             sink.finish()
+            exitSink.finish()
             throw error
         }
+        self.child.with { $0 = child }
+        input.with { $0 = stdin.writing }
+
         let errors = errors
-        Self.readAll(stderr) { data in
+        readToEnd(stderr.reading) { data in
             // 只留末尾，够看出原因就行。
-            errors.with { $0 = ($0 + data).suffix(8192) }
+            errors.with { $0 = Data(($0 + data).suffix(8192)) }
         } finished: {}
         let sink = sink
-        Self.readAll(stdout) { sink.yield($0) } finished: { sink.finish() }
-    }
-
-    private static func readAll(
-        _ pipe: Pipe, _ body: @escaping @Sendable (Data) -> Void, finished: @escaping @Sendable () -> Void
-    ) {
-        let thread = Thread {
-            let descriptor = pipe.fileHandleForReading.fileDescriptor
-            var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-            while true {
-                let count = read(descriptor, &buffer, buffer.count)
-                if count > 0 {
-                    body(Data(buffer[0..<count]))
-                } else if count == 0 || errno != EINTR {
-                    break
-                }
-            }
-            withExtendedLifetime(pipe) {}
-            finished()
+        readToEnd(stdout.reading) { sink.yield($0) } finished: { sink.finish() }
+        let exitSink = exitSink
+        let waiter = Thread {
+            _ = child.waitForExit()
+            exitSink.finish()
         }
-        thread.name = "swell.pipe.read"
-        thread.start()
+        waiter.name = "swell.child.wait"
+        waiter.start()
     }
 
     func write(_ data: Data) {
-        writer.async { [self] in
-            guard !inputClosed.with({ $0 }) else { return }
-            _ = writeAll(stdin.fileHandleForWriting.fileDescriptor, data)
-        }
+        writer.async { [self] in if let descriptor = input.with({ $0 }) { _ = writeAll(descriptor, data) } }
     }
 
     /// 关掉输入并结束进程。
     func stop() {
         writer.async { [self] in
-            let wasClosed = inputClosed.with { closed in
-                defer { closed = true }
-                return closed
+            if let descriptor = input.with({ $0 }) {
+                input.with { $0 = nil }
+                close(descriptor)
             }
-            if !wasClosed { try? stdin.fileHandleForWriting.close() }
         }
-        if process.isRunning { process.terminate() }
+        child.with { $0?.terminate() }
     }
 }
 

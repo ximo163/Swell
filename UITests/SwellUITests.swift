@@ -1,21 +1,21 @@
+import AppKit
 import XCTest
 
 /// 在真的 macOS 上启动真的 App，连真的 sshd，把主要流程走一遍并截图。
 final class SwellUITests: XCTestCase {
     private let env = ProcessInfo.processInfo.environment
     private var app: XCUIApplication!
-    /// 同一次运行里各个用例共用一份配置，第二次启动时能验证“存下来了、解得开”。
-    private static let configFolder = NSTemporaryDirectory() + "swell-config-\(UUID().uuidString)"
+    /// 几个用例共用一份配置，后面的用例就能验证“存下来了、解得开”。
+    private var configFolder: String { env["SWELL_CONFIG_DIR"] ?? NSTemporaryDirectory() + "swell-config" }
 
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
 
-    private func launch(language: String, dark: Bool = false) {
+    private func launch(language: String) {
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(\(language))", "-ApplePersistenceIgnoreState", "YES"]
-        if dark { app.launchArguments += ["-AppleInterfaceStyle", "Dark"] }
-        app.launchEnvironment["SWELL_CONFIG_DIR"] = Self.configFolder
+        app.launchEnvironment["SWELL_CONFIG_DIR"] = configFolder
         app.launch()
         app.activate()
     }
@@ -47,6 +47,13 @@ final class SwellUITests: XCTestCase {
         field.typeText(text)
     }
 
+    /// 用粘贴而不是逐字输入：测试框架模拟汉字按键的方式和真的输入法不一样，会把命令打乱。
+    private func paste(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        app.typeKey("v", modifierFlags: .command)
+    }
+
     private func connectAndTrust() {
         wait("connect").click()
         // 第一次连接会问指纹；已经信任过就不会问。
@@ -58,7 +65,7 @@ final class SwellUITests: XCTestCase {
         wait("bar.files", 30)
     }
 
-    /// 用例按名字顺序跑：1 建服务器并走完主流程，2 换语言和深色后重新打开。
+    /// CI 按编号逐个跑，中间会切换系统设置：1 主流程，2 深色和英文，3 动画，4 和访达互拖。
     func test1MainFlow() throws {
         launch(language: "zh-Hans")
         wait("empty.new")
@@ -77,7 +84,9 @@ final class SwellUITests: XCTestCase {
         connectAndTrust()
         wait("terminal")
         Thread.sleep(forTimeInterval: 3)
-        app.typeText("cd; mkdir -p 溪流 && touch from-terminal.txt; for i in 31 32 33 34 35 36; do printf \"\\033[${i}m溪水 $i \"; done; echo; ls -la\n")
+        paste("cd; mkdir -p 溪流 && touch from-terminal.txt; for i in 31 32 33 34 35 36; do printf \"\\033[${i}m溪水 $i \"; done; echo; ls -la")
+        app.typeKey(.return, modifierFlags: [])
+        Thread.sleep(forTimeInterval: 2)
         shoot("04-terminal")
 
         // 文件：终端里建的文件看得到，能新建文件夹、能下载。
@@ -117,8 +126,8 @@ final class SwellUITests: XCTestCase {
         app.terminate()
     }
 
-    func test2ReopenInEnglishAndDark() throws {
-        launch(language: "en", dark: true)
+    func test2ReopenInEnglish() throws {
+        launch(language: "en")
         // 配置解得开，密码和转发规则都在，不再问任何问题。
         wait("connect")
         shoot("10-saved-dark")
@@ -141,6 +150,58 @@ final class SwellUITests: XCTestCase {
         settings.name = "14-settings"
         settings.lifetime = .keepAlways
         add(settings)
+        app.terminate()
+    }
+
+    /// 打开了动画，外面在录屏。这里只管操作，看录屏判断动得对不对。
+    func test3Motion() throws {
+        launch(language: "zh-Hans")
+        let connect = wait("connect")
+        Thread.sleep(forTimeInterval: 1)
+        connect.press(forDuration: 0.4)
+        wait("bar.files", 30)
+        Thread.sleep(forTimeInterval: 4)
+        element("bar.files").click()
+        Thread.sleep(forTimeInterval: 2)
+        element("bar.forwards").click()
+        Thread.sleep(forTimeInterval: 2)
+        element("panel.close").click()
+        Thread.sleep(forTimeInterval: 2)
+        element("sidebar.new").click()
+        Thread.sleep(forTimeInterval: 2)
+        app.buttons["跳板机"].firstMatch.click()
+        Thread.sleep(forTimeInterval: 1.5)
+        app.terminate()
+    }
+
+    /// 从访达拖进来上传，再从列表拖出去下载到桌面。结果由 CI 在磁盘和服务器上核对。
+    func test4DragWithFinder() throws {
+        launch(language: "zh-Hans")
+        // 把窗口缩到最小，下面露出访达窗口和桌面。
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+            .press(forDuration: 0.2, thenDragTo: window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 760, dy: 480)))
+        wait("connect").click()
+        wait("bar.files", 30).click()
+        wait("file.from-terminal.txt")
+        shoot("20-small-window")
+
+        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
+        finder.activate()
+        let source = finder.descendants(matching: .any).matching(NSPredicate(format: "value == 'drag-in.txt' OR title == 'drag-in.txt'")).firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 10), finder.debugDescription)
+        source.press(forDuration: 0.6, thenDragTo: element("files.list"))
+        wait("file.drag-in.txt", 20)
+        shoot("21-dragged-in")
+
+        app.activate()
+        let desktop = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 1)).withOffset(CGVector(dx: 0, dy: 60))
+        element("file.from-terminal.txt").press(forDuration: 0.6, thenDragTo: desktop)
+        Thread.sleep(forTimeInterval: 5)
+        let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screen.name = "22-dragged-out"
+        screen.lifetime = .keepAlways
+        add(screen)
         app.terminate()
     }
 

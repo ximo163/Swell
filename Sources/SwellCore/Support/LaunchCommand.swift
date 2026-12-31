@@ -1,5 +1,11 @@
 import Foundation
 
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
+
 /// 一条待执行的命令。核心层只描述怎么启动，终端那条由界面层放进伪终端里跑。
 public struct LaunchCommand: Sendable, Equatable {
     public var path: String
@@ -10,14 +16,6 @@ public struct LaunchCommand: Sendable, Equatable {
         self.path = path
         self.arguments = arguments
         self.environment = environment
-    }
-
-    func makeProcess() -> Process {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = arguments
-        process.environment = environment
-        return process
     }
 }
 
@@ -45,36 +43,28 @@ struct CommandResult: Sendable {
 extension LaunchCommand {
     /// 跑完并收集输出。只用于很快结束的命令（如 ssh -O）。
     func run() async throws -> CommandResult {
-        let command = self
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global().async {
-                let process = command.makeProcess()
-                let out = Pipe()
-                let err = Pipe()
-                process.standardInput = FileHandle.nullDevice
-                process.standardOutput = out
-                process.standardError = err
-                // 不用 waitUntilExit：它依赖当前线程的 RunLoop，在 Linux 的后台线程上不可靠。
-                let exited = DispatchSemaphore(value: 0)
-                process.terminationHandler = { _ in exited.signal() }
-                do {
-                    try process.run()
-                } catch {
-                    continuation.resume(throwing: error)
-                    return
-                }
-                let errors = Locked(Data())
-                let group = DispatchGroup()
-                DispatchQueue.global().async(group: group) {
-                    let data = err.fileHandleForReading.readDataToEndOfFile()
-                    errors.with { $0 = data }
-                }
-                let output = out.fileHandleForReading.readDataToEndOfFile()
-                group.wait()
-                exited.wait()
+        let stdout = try PipeEnds()
+        let stderr = try PipeEnds()
+        let nothing = open("/dev/null", O_RDONLY | O_CLOEXEC)
+        let child: ChildProcess
+        do {
+            defer { for end in [nothing, stdout.writing, stderr.writing] { close(end) } }
+            child = try ChildProcess(self, input: nothing, output: stdout.writing, errors: stderr.writing)
+        } catch {
+            for end in [stdout.reading, stderr.reading] { close(end) }
+            throw error
+        }
+        let output = Locked(Data())
+        let errors = Locked(Data())
+        return await withCheckedContinuation { continuation in
+            let group = DispatchGroup()
+            for (descriptor, box) in [(stdout.reading, output), (stderr.reading, errors)] {
+                group.enter()
+                readToEnd(descriptor) { data in box.with { $0.append(data) } } finished: { group.leave() }
+            }
+            group.notify(queue: .global()) {
                 continuation.resume(returning: CommandResult(
-                    status: process.terminationStatus,
-                    output: String(decoding: output, as: UTF8.self),
+                    status: child.waitForExit(), output: String(decoding: output.with { $0 }, as: UTF8.self),
                     errors: String(decoding: errors.with { $0 }, as: UTF8.self)))
             }
         }

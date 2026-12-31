@@ -103,9 +103,11 @@ struct FilesPanel: View {
             FileRow(entry: entry) { files.download([entry], to: downloads) }
                 .onDrag { promise(entry) }
                 .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 8))
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 30)
         .contextMenu(forSelectionType: String.self) { ids in
             menu(files.entries.filter { ids.contains($0.id) })
         } primaryAction: { ids in
@@ -233,6 +235,7 @@ private struct FileRow: View {
     var body: some View {
         HStack(spacing: 9) {
             Image(systemName: symbol).foregroundStyle(entry.isDirectory ? Palette.accent : Palette.inkFaint).frame(width: 18)
+                .accessibilityHidden(true)
             Text(entry.name).lineLimit(1).truncationMode(.middle).accessibilityIdentifier("file.\(entry.name)")
             Spacer(minLength: 8)
             if isHovering {
@@ -298,6 +301,7 @@ private struct TransferRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: symbol).foregroundStyle(tint).frame(width: 16).nudge(item.state, amount: 0.4)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.name).font(Typeface.body(12)).lineLimit(1).truncationMode(.middle)
                 if item.state == .running { bar } else {

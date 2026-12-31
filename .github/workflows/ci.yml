@@ -68,27 +68,35 @@ jobs:
         run: |
           bash scripts/ssh-fixture.sh > build/fixture.env
           sed 's/^/TEST_RUNNER_/' build/fixture.env >> "$GITHUB_ENV"
-      - name: 在这台 Mac 上操作 App
+          echo "TEST_RUNNER_SWELL_CONFIG_DIR=$HOME/swell-ui-config" >> "$GITHUB_ENV"
+      - name: 主流程（浅色、中文，减弱动态效果）
+        run: bash scripts/ui-test.sh test1MainFlow
+      - name: 重新打开（深色、英文）
+        if: success() || failure()
         run: |
-          xcodebuild test-without-building -project Swell.xcodeproj -scheme Swell -configuration Release \
-            -destination 'platform=macOS' -derivedDataPath build/dd -resultBundlePath build/ui.xcresult
-      - name: 取出截图
-        if: always()
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
+          bash scripts/ui-test.sh test2ReopenInEnglish
+      - name: 动画（录屏）
+        if: success() || failure()
         run: |
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'
+          # GitHub 的机器默认打开了“减弱动态效果”，关掉才看得到弹性和水波。
+          defaults write com.apple.universalaccess reduceMotion -bool false
           mkdir -p build/shots
-          xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/shots || true
-          python3 - <<'PY'
-          import json, os
-          root = "build/shots"
-          path = os.path.join(root, "manifest.json")
-          if os.path.exists(path):
-              for test in json.load(open(path)):
-                  for item in test["attachments"]:
-                      source = os.path.join(root, item["exportedFileName"])
-                      name = item["suggestedHumanReadableName"].split("_")[0]
-                      if os.path.exists(source):
-                          os.rename(source, os.path.join(root, name + os.path.splitext(source)[1]))
-          PY
+          screencapture -v -V 60 build/shots/motion.mov &
+          sleep 2
+          bash scripts/ui-test.sh test3Motion
+          wait || true
+      - name: 和访达互拖
+        if: success() || failure()
+        run: |
+          mkdir -p "$HOME/SwellDrag" && echo "hello from finder" > "$HOME/SwellDrag/drag-in.txt"
+          open "$HOME/SwellDrag" && sleep 3
+          osascript -e 'tell application "Finder" to set bounds of front window to {0, 470, 440, 768}'
+          bash scripts/ui-test.sh test4DragWithFinder
+          ls -la "$HOME/Desktop"
+          test -f "$HOME/Desktop/from-terminal.txt"
+          sudo grep -q "hello from finder" /Users/swelltest/drag-in.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -98,6 +106,4 @@ jobs:
         if: failure()
         with:
           name: logs
-          path: |
-            build/xcodebuild.log
-            build/ui.xcresult
+          path: build/*.log

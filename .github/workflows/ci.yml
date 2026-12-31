@@ -71,24 +71,24 @@ jobs:
           sed 's/^/TEST_RUNNER_/' build/fixture.env >> "$GITHUB_ENV"
           echo "TEST_RUNNER_SWELL_CONFIG_DIR=$HOME/swell-ui-config" >> "$GITHUB_ENV"
       - name: 主流程（浅色、中文，减弱动态效果）
+        timeout-minutes: 8
         run: bash scripts/ui-test.sh test1MainFlow
       - name: 重新打开（深色、英文）
+        timeout-minutes: 8
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
           bash scripts/ui-test.sh test2ReopenInEnglish
       - name: 动画（录屏）
+        timeout-minutes: 8
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'
           # GitHub 的机器默认打开了“减弱动态效果”，关掉才看得到弹性和水波。
           defaults write com.apple.universalaccess reduceMotion -bool false
-          mkdir -p build/shots
-          screencapture -v -V 60 build/shots/motion.mov &
-          sleep 2
-          bash scripts/ui-test.sh test3Motion
-          wait || true
+          bash scripts/record.sh build/shots/motion.mov bash scripts/ui-test.sh test3Motion
       - name: 和访达互拖
+        timeout-minutes: 8
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           mkdir -p "$HOME/SwellDrag" "$HOME/SwellDrop"
@@ -97,9 +97,7 @@ jobs:
           osascript -e 'tell application "Finder" to set bounds of front window to {470, 440, 1010, 768}'
           open "$HOME/SwellDrag" && sleep 3
           osascript -e 'tell application "Finder" to set bounds of front window to {0, 470, 440, 768}'
-          screencapture -v -V 60 build/shots/drag.mov &
-          bash scripts/ui-test.sh test4DragWithFinder
-          wait || true
+          bash scripts/record.sh build/shots/drag.mov bash scripts/ui-test.sh test4DragWithFinder
           ls -la "$HOME/SwellDrop"
           sudo grep "hello from finder" /Users/swelltest/溪流/drag-in.txt
           grep "hello from finder" "$HOME/SwellDrop/drag-in.txt"

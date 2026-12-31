@@ -95,8 +95,8 @@ public final class Session: Identifiable {
         try master.start()
         let ended = Locked(false)
         Task { [weak self] in
-            for await _ in master.output {}
-            // 输出先关、错误信息可能还差一点没读完。
+            await master.waitForExit()
+            // 进程先退出，错误信息可能还差一点没读完。
             try? await Task.sleep(for: .milliseconds(50))
             ended.with { $0 = true }
             self?.masterEnded(mine)

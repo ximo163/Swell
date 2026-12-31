@@ -54,6 +54,9 @@ extension LaunchCommand {
                 process.standardInput = FileHandle.nullDevice
                 process.standardOutput = out
                 process.standardError = err
+                // 不用 waitUntilExit：它依赖当前线程的 RunLoop，在 Linux 的后台线程上不可靠。
+                let exited = DispatchSemaphore(value: 0)
+                process.terminationHandler = { _ in exited.signal() }
                 do {
                     try process.run()
                 } catch {
@@ -68,7 +71,7 @@ extension LaunchCommand {
                 }
                 let output = out.fileHandleForReading.readDataToEndOfFile()
                 group.wait()
-                process.waitUntilExit()
+                exited.wait()
                 continuation.resume(returning: CommandResult(
                     status: process.terminationStatus,
                     output: String(decoding: output, as: UTF8.self),

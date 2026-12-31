@@ -15,6 +15,8 @@ password="Tide-$RANDOM-$RANDOM"
 if [ "$(uname)" = Darwin ]; then
   sudo sysadminctl -addUser "$user" -password "$password" -shell /bin/zsh >&2
   sudo createhomedir -c -u "$user" >&2
+  # “远程登录”只放行名单里的人，名单是一个组；不加进去会被 PAM 拒绝。
+  sudo dseditgroup -o edit -a "$user" -t user com.apple.access_ssh >&2 || true
   # 免得第一次登录的 zsh 停在新用户向导里。
   sudo -u "$user" touch "/Users/$user/.zshrc"
 else

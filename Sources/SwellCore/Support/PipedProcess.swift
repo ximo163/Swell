@@ -6,10 +6,11 @@ import Darwin
 import Glibc
 #endif
 
-/// 长时间运行、通过管道对话的子进程。输出按到达顺序从 `output` 读出，进程结束时流结束。
+/// 长时间运行、通过管道对话的子进程。输出按到达顺序从 `output` 读出。
 final class PipedProcess: @unchecked Sendable {
     let output: AsyncStream<Data>
     private let sink: AsyncStream<Data>.Continuation
+    private let exit: AsyncStream<Void>
     private let process: Process
     private let stdin = Pipe()
     private let stdout = Pipe()
@@ -21,10 +22,16 @@ final class PipedProcess: @unchecked Sendable {
     init(_ command: LaunchCommand) {
         process = command.makeProcess()
         (output, sink) = AsyncStream.makeStream(of: Data.self)
+        let (exit, exitSink) = AsyncStream.makeStream(of: Void.self)
+        self.exit = exit
+        process.terminationHandler = { _ in exitSink.finish() }
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = stderr
     }
+
+    /// 等进程真正退出。不能拿“输出流结束”代替：`ssh -N` 登录成功后会把自己的标准输出关掉。
+    func waitForExit() async { for await _ in exit {} }
 
     var errorText: String { errors.with { String(decoding: $0, as: UTF8.self) } }
 

@@ -72,9 +72,16 @@ struct MainView: View {
 /// 一台服务器都没有时。
 private struct EmptyPage: View {
     @Environment(UIState.self) private var ui
+    @State private var pokes = 0
 
     var body: some View {
         VStack(spacing: 14) {
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 96, height: 96)
+                .nudge(pokes, amount: 0.16, anchor: .bottom)
+                .onHover { if $0 { pokes += 1 } }
+                .onAppear { pokes += 1 }
+                .accessibilityHidden(true)
+                .padding(.bottom, 4)
             Text(tr("还没有服务器")).font(Typeface.title(20))
             Text(tr("填上地址和登录方式就能连接，配置会加密保存在这台 Mac 上。")).foregroundStyle(Palette.inkSoft)
                 .multilineTextAlignment(.center)

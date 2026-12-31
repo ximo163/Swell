@@ -87,7 +87,7 @@ struct CardOverlay<Content: View>: View {
                     RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Palette.stone)
                         .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.hairline) }
                         .shadow(color: Palette.shadow.opacity(0.10), radius: 2, y: 1)
-                        .shadow(color: Palette.shadow.opacity(0.22), radius: 34, y: 18)
+                        .shadow(color: Palette.shadow.opacity(0.16), radius: 24, y: 14)
                 }
                 .modifier(Jelly(squash: still ? 0 : squash, anchor: .bottom))
                 .offset(y: still ? 0 : height)

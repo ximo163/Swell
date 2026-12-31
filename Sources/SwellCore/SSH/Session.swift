@@ -107,14 +107,9 @@ public final class Session: Identifiable {
             try await Task.sleep(for: .milliseconds(80))
             guard mine == attempt else { throw CancellationError() }
             if ended.with({ $0 }) { throw SSHFailure.explain(master.errorText) }
-            let there = FileManager.default.fileExists(atPath: plan.controlPath)
-            FileHandle.standardError.write(Data("TRACE exists=\(there) \(plan.controlPath)\n".utf8))
-            if there {
-                do {
-                    let check = try await plan.control("check").run()
-                    FileHandle.standardError.write(Data("TRACE check=\(check)\n".utf8))
-                    if check.status == 0 { return }
-                } catch { FileHandle.standardError.write(Data("TRACE error=\(error)\n".utf8)) }
+            if FileManager.default.fileExists(atPath: plan.controlPath),
+                let check = try? await plan.control("check").run(), check.status == 0 {
+                return
             }
         }
     }

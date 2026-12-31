@@ -87,6 +87,8 @@ extension Strings {
         "错误 {0}": "error {0}",
         "钥匙串出了问题：{0}": "Keychain problem: {0}",
         "套接字路径太长：{0}": "The socket path is too long: {0}",
+        "无法运行 {0}：{1}": "Can't run {0}: {1}",
+        "无法创建管道": "Can't create a pipe",
         "无法创建套接字": "Can't create a socket",
         "无法监听 {0}": "Can't listen on {0}",
         "Swell 没有在运行": "Swell isn't running",

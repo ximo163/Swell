@@ -296,8 +296,9 @@ final class VaultTests: XCTestCase {
     func testRoundTripIsEncryptedAndPrivate() throws {
         let vault = Vault(url: folder.appendingPathComponent("config.vault"), keys: MemoryKeys())
         XCTAssertEqual(try vault.load(), SwellConfig())
-        try vault.save(config())
-        XCTAssertEqual(try vault.load(), config())
+        let config = config()
+        try vault.save(config)
+        XCTAssertEqual(try vault.load(), config)
         let text = try String(contentsOf: vault.url, encoding: .utf8)
         for secret in ["hunter2", "secret-host", "prod"] { XCTAssertFalse(text.contains(secret)) }
         let mode = try FileManager.default.attributesOfItem(atPath: vault.url.path)[.posixPermissions] as? Int

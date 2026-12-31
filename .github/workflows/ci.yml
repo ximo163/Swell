@@ -11,4 +11,4 @@ jobs:
           bash scripts/ssh-fixture.sh > fixture.env
           cat fixture.env >> "$GITHUB_ENV"
           echo "SWELL_HELPER=$(swift build --show-bin-path)/swell-helper" >> "$GITHUB_ENV"
-      - run: swift test --skip-build 2>&1 | grep -v "TRACE exists"
+      - run: swift test --skip-build

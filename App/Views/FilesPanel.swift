@@ -99,7 +99,7 @@ struct FilesPanel: View {
 
     private var list: some View {
         FileTable(
-            entries: files.entries, selection: $selection, open: open, download: { files.download($0, to: downloads) },
+            entries: files.entries, language: Localization.shared.language, selection: $selection, open: open, download: { files.download($0, to: downloads) },
             fulfil: { try await files.download($0, exactlyTo: $1) }, menu: menu
         )
         .overlay {

@@ -13,6 +13,8 @@ struct FileMenuItem {
 /// 访达只认 AppKit 的“文件承诺”，`List` 给的拖拽数据拖不出去；选中的底色在 `List` 里也改不了。
 struct FileTable: NSViewRepresentable {
     let entries: [RemoteEntry]
+    /// 大小和时间的写法跟着语言变，所以换语言时也要重画。
+    let language: Language
     @Binding var selection: Set<String>
     /// 双击或回车。
     let open: ([RemoteEntry]) -> Void
@@ -74,6 +76,7 @@ final class FileTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
     weak var table: NSTableView?
     private var parent: FileTable
     private var entries: [RemoteEntry] = []
+    private var language: Language?
     private var menuActions: [() -> Void] = []
     /// 我们自己在改选中项时，不要再回写给 SwiftUI。
     private var isSyncing = false
@@ -86,8 +89,9 @@ final class FileTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
         guard let table else { return }
         isSyncing = true
         defer { isSyncing = false }
-        if entries != parent.entries {
+        if entries != parent.entries || language != parent.language {
             entries = parent.entries
+            language = parent.language
             table.reloadData()
         }
         let wanted = IndexSet(entries.indices.filter { parent.selection.contains(entries[$0].id) })

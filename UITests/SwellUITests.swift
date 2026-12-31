@@ -207,14 +207,18 @@ final class SwellUITests: XCTestCase {
         let source = finder.descendants(matching: .any).matching(NSPredicate(format: "value == 'drag-in.txt' OR title == 'drag-in.txt'")).firstMatch
         XCTAssertTrue(source.waitForExistence(timeout: 10), finder.debugDescription)
         source.coordinate(withNormalizedOffset: middle)
-            .press(forDuration: 0.6, thenDragTo: element("files.list").coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.4)))
+            // 慢慢拖，到了停一下再松手：太快的话，访达的拖拽还没跟过来就松开了，文件会弹回去。
+            .press(
+                forDuration: 0.6, thenDragTo: element("files.list").coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.4)),
+                withVelocity: .slow, thenHoldForDuration: 1.5)
         wait("file.drag-in.txt", 20)
         shoot("21-dragged-in")
 
         app.activate()
         // 外面已经在 Swell 窗口右下方露出一个空的访达窗口。
         let target = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 1)).withOffset(CGVector(dx: 0, dy: 90))
-        element("file.drag-in.txt").coordinate(withNormalizedOffset: middle).press(forDuration: 0.6, thenDragTo: target)
+        element("file.drag-in.txt").coordinate(withNormalizedOffset: middle)
+            .press(forDuration: 0.6, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 1.5)
         Thread.sleep(forTimeInterval: 5)
         let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screen.name = "22-dragged-out"

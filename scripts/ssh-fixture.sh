@@ -5,7 +5,8 @@ set -euo pipefail
 
 [ -n "${CI:-}" ] || { echo "只能在 CI 上运行" >&2; exit 1; }
 cd "$(dirname "$0")"
-dir=$(mktemp -d)
+# 不用默认的临时目录：macOS 上它只有本用户能进，sshd 以测试用户的身份读不到授权文件。
+dir=$(mktemp -d /tmp/swell-fixture.XXXXXX)
 port=2222
 proxy_port=2223
 user=swelltest

@@ -34,7 +34,9 @@ jobs:
           echo "SWELL_HELPER=$(swift build --show-bin-path)/swell-helper" >> "$GITHUB_ENV"
       - run: swift test --skip-build
       - if: failure()
-        run: sudo tail -n 200 "$SWELL_TEST_DIR/sshd.log" || true
+        run: |
+          bash scripts/debug-mux.sh || true
+          sudo tail -n 60 "$SWELL_TEST_DIR/sshd.log" || true
 
   # 整个 App：编译、启动、连接、截图。
   app:

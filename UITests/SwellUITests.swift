@@ -1,0 +1,240 @@
+import AppKit
+import XCTest
+
+/// 在真的 macOS 上启动真的 App，连真的 sshd，把主要流程走一遍并截图。
+final class SwellUITests: XCTestCase {
+    private let env = ProcessInfo.processInfo.environment
+    private var app: XCUIApplication!
+    /// 几个用例共用一份配置，后面的用例就能验证“存下来了、解得开”。
+    private var configFolder: String { env["SWELL_CONFIG_DIR"] ?? NSTemporaryDirectory() + "swell-config" }
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    private func launch(language: String) {
+        app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(\(language))", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchEnvironment["SWELL_CONFIG_DIR"] = configFolder
+        app.launch()
+        app.activate()
+    }
+
+    private func shoot(_ name: String) {
+        // 等弹簧停稳再拍。
+        Thread.sleep(forTimeInterval: 1.2)
+        let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+
+    @discardableResult
+    private func wait(_ id: String, _ seconds: TimeInterval = 15, line: UInt = #line) -> XCUIElement {
+        let found = element(id)
+        if !found.waitForExistence(timeout: seconds) {
+            shoot("failure-\(id)")
+            XCTFail("界面上没有 \(id)\n\(app.debugDescription)", line: line)
+        }
+        return found
+    }
+
+    private func fill(_ id: String, _ text: String, line: UInt = #line) {
+        let field = wait(id, line: line)
+        field.click()
+        field.typeText(text)
+    }
+
+    /// 用粘贴而不是逐字输入：测试框架模拟汉字按键的方式和真的输入法不一样，会把命令打乱。
+    private func paste(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        app.typeKey("v", modifierFlags: .command)
+    }
+
+    private func connectAndTrust() {
+        wait("connect").click()
+        // 第一次连接会问指纹；已经信任过就不会问。
+        let trust = element("trust")
+        if trust.waitForExistence(timeout: 6) {
+            shoot("03-host-key")
+            trust.click()
+        }
+        wait("bar.files", 30)
+    }
+
+    /// CI 按编号逐个跑，中间会切换系统设置：1 主流程，2 深色和英文，3 动画，4 和访达互拖。
+    func test1MainFlow() throws {
+        launch(language: "zh-Hans")
+        wait("empty.new")
+        shoot("01-empty")
+        element("empty.new").click()
+
+        fill("address", "127.0.0.1")
+        fill("port", env["SWELL_TEST_PORT"] ?? "2222")
+        fill("user", env["SWELL_TEST_USER"] ?? "swelltest")
+        fill("name", "山涧")
+        app.buttons["密码"].firstMatch.click()
+        fill("password", env["SWELL_TEST_PASSWORD"] ?? "")
+        shoot("02-editor")
+        wait("save").click()
+
+        connectAndTrust()
+        wait("terminal")
+        Thread.sleep(forTimeInterval: 3)
+        paste("cd; mkdir -p 溪流 && touch from-terminal.txt; for i in 31 32 33 34 35 36; do printf \"\\033[${i}m溪水 $i \"; done; echo; ls -la")
+        app.typeKey(.return, modifierFlags: [])
+        Thread.sleep(forTimeInterval: 2)
+        shoot("04-terminal")
+
+        // 文件：终端里建的文件看得到，能新建文件夹、能下载。
+        wait("bar.files").click()
+        wait("file.from-terminal.txt")
+        wait("file.溪流")
+        shoot("05-files")
+        wait("file.from-terminal.txt").click()
+        wait("files.download").click()
+        wait("transfer.note.from-terminal.txt")
+        shoot("06-transfer")
+
+        // 端口转发：加一条，确认开着，再关掉。
+        wait("bar.forwards").click()
+        fill("forward.listen", "23456")
+        fill("forward.target", env["SWELL_TEST_PORT"] ?? "2222")
+        wait("forward.add").click()
+        let toggle = wait("forward.23456")
+        XCTAssertTrue(waitFor(toggle, value: "1"))
+        shoot("07-forwards")
+        toggle.click()
+        XCTAssertTrue(waitFor(toggle, value: "0"))
+        toggle.click()
+
+        // 健康
+        wait("bar.health").click()
+        wait("health.level", 20)
+        Thread.sleep(forTimeInterval: 8)
+        shoot("08-health")
+        wait("panel.close").click()
+
+        // 第二个终端
+        wait("bar.newTerminal").click()
+        Thread.sleep(forTimeInterval: 2)
+        app.typeText("echo second\n")
+        shoot("09-two-terminals")
+        app.typeText("exit\n")
+        XCTAssertTrue(element("bar.terminal.2").waitForNonExistence(timeout: 10), "exit 之后那一页应当自己关掉")
+        app.terminate()
+    }
+
+    func test2ReopenInEnglish() throws {
+        launch(language: "en")
+        // 配置解得开，密码和转发规则都在，不再问任何问题。
+        wait("connect")
+        shoot("10-saved-dark")
+        wait("connect").click()
+        wait("bar.files", 30)
+        XCTAssertFalse(element("trust").exists)
+        XCTAssertFalse(element("secret").exists)
+        Thread.sleep(forTimeInterval: 4)
+        app.typeText("ls -la; uname -a\n")
+        shoot("11-dark-terminal")
+        wait("bar.forwards").click()
+        XCTAssertTrue(waitFor(wait("forward.23456"), value: "1"), "存下来的规则应当自动打开")
+        shoot("12-dark-forwards")
+        wait("bar.files").click()
+        wait("file.from-terminal.txt")
+        shoot("13-dark-files")
+        app.typeKey(",", modifierFlags: .command)
+        wait("language")
+        let settings = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        settings.name = "14-settings"
+        settings.lifetime = .keepAlways
+        add(settings)
+
+        // 换语言立即生效，不用重启。
+        element("language").click()
+        app.menuItems["繁體中文"].firstMatch.click()
+        let deadline = Date().addingTimeInterval(5)
+        while !element("bar.files").label.contains("檔案"), Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(element("bar.files").label.contains("檔案"), element("bar.files").label)
+        let switched = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        switched.name = "15-switched-language"
+        switched.lifetime = .keepAlways
+        add(switched)
+        app.terminate()
+    }
+
+    /// 打开了动画，外面在录屏。这里只管操作，看录屏判断动得对不对。
+    func test3Motion() throws {
+        launch(language: "zh-Hans")
+        let connect = wait("connect")
+        Thread.sleep(forTimeInterval: 1)
+        connect.press(forDuration: 0.4)
+        wait("bar.files", 30)
+        Thread.sleep(forTimeInterval: 4)
+        element("bar.files").click()
+        Thread.sleep(forTimeInterval: 2)
+        element("bar.forwards").click()
+        Thread.sleep(forTimeInterval: 2)
+        element("panel.close").click()
+        Thread.sleep(forTimeInterval: 2)
+        element("sidebar.new").click()
+        Thread.sleep(forTimeInterval: 2)
+        app.buttons["跳板机"].firstMatch.click()
+        Thread.sleep(forTimeInterval: 1.5)
+        app.terminate()
+    }
+
+    /// 从访达拖进来上传，再从列表拖出去下载到桌面。结果由 CI 在磁盘和服务器上核对。
+    func test4DragWithFinder() throws {
+        launch(language: "zh-Hans")
+        // 把窗口缩到最小，下面露出访达窗口和桌面。
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+            .press(forDuration: 0.2, thenDragTo: window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 760, dy: 480)))
+        wait("connect").click()
+        wait("bar.files", 30).click()
+        // 双击进入文件夹。
+        wait("file.溪流").doubleClick()
+        XCTAssertTrue(waitFor(element("files.path"), value: "/Users/\(env["SWELL_TEST_USER"] ?? "swelltest")/溪流"))
+        shoot("20-small-window")
+
+        let middle = CGVector(dx: 0.5, dy: 0.5)
+        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
+        finder.activate()
+        let source = finder.descendants(matching: .any).matching(NSPredicate(format: "value == 'drag-in.txt' OR title == 'drag-in.txt'")).firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 10), finder.debugDescription)
+        source.coordinate(withNormalizedOffset: middle)
+            // 慢慢拖，到了停一下再松手：太快的话，访达的拖拽还没跟过来就松开了，文件会弹回去。
+            .press(
+                forDuration: 0.6, thenDragTo: element("files.list").coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.4)),
+                withVelocity: .slow, thenHoldForDuration: 1.5)
+        wait("file.drag-in.txt", 20)
+        shoot("21-dragged-in")
+
+        app.activate()
+        // 外面已经在 Swell 窗口右下方露出一个空的访达窗口。
+        let target = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 1)).withOffset(CGVector(dx: 0, dy: 90))
+        element("file.drag-in.txt").coordinate(withNormalizedOffset: middle)
+            .press(forDuration: 0.6, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 1.5)
+        Thread.sleep(forTimeInterval: 5)
+        let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screen.name = "22-dragged-out"
+        screen.lifetime = .keepAlways
+        add(screen)
+        app.terminate()
+    }
+
+    /// 开关的值有时是数字、有时是文字，统一成文字再比。
+    private func waitFor(_ element: XCUIElement, value: String) -> Bool {
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if let current = element.value, "\(current)" == value { return true }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        XCTContext.runActivity(named: "值是 \(String(describing: element.value))，应为 \(value)") { _ in }
+        return false
+    }
+}

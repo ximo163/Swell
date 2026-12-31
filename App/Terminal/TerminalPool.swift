@@ -1,0 +1,141 @@
+import AppKit
+import SwellCore
+import SwiftTerm
+import SwiftUI
+
+/// 保管每一页终端的视图。切换服务器或页签时视图不销毁，画面和回滚都在。
+@MainActor @Observable
+final class TerminalPool {
+    @ObservationIgnored private var entries: [UUID: Entry] = [:]
+
+    private final class Entry {
+        let view: LocalProcessTerminalView
+        let bridge: Bridge
+        var epoch = -1
+        init(view: LocalProcessTerminalView, bridge: Bridge) {
+            self.view = view
+            self.bridge = bridge
+        }
+    }
+
+    func view(for tab: TerminalTab, in session: Session) -> LocalProcessTerminalView {
+        let entry: Entry
+        if let existing = entries[tab.id] {
+            entry = existing
+        } else {
+            let view = LocalProcessTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 480))
+            view.setAccessibilityElement(true)
+            view.setAccessibilityRole(.textArea)
+            view.setAccessibilityIdentifier("terminal")
+            let bridge = Bridge(session: session, tab: tab.id)
+            view.processDelegate = bridge
+            entry = Entry(view: view, bridge: bridge)
+            entries[tab.id] = entry
+        }
+        if entry.epoch != tab.epoch, let command = session.shellCommand {
+            let isReconnect = entry.epoch >= 0
+            entry.epoch = tab.epoch
+            entry.bridge.epoch = tab.epoch
+            // 等视图放进窗口、有了真实尺寸再启动，服务器一开始就拿到正确的行列数。
+            DispatchQueue.main.async {
+                if isReconnect { entry.view.feed(text: "\r\n") }
+                entry.view.startProcess(
+                    executable: command.path, args: command.arguments, environment: command.environment.map { "\($0.key)=\($0.value)" })
+            }
+        }
+        return entry.view
+    }
+
+    /// 丢掉已经关闭的页。
+    func keep(_ alive: Set<UUID>) {
+        for (id, entry) in entries where !alive.contains(id) {
+            entry.view.terminate()
+            entry.view.removeFromSuperview()
+            entries[id] = nil
+        }
+    }
+}
+
+/// 把终端里进程结束的消息转给 `Session`。
+@MainActor
+private final class Bridge: LocalProcessTerminalViewDelegate {
+    weak var session: Session?
+    let tab: UUID
+    var epoch = 0
+
+    init(session: Session, tab: UUID) {
+        self.session = session
+        self.tab = tab
+    }
+
+    func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
+    func setTerminalTitle(source: LocalProcessTerminalView, title: String) {}
+    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+    func processTerminated(source: TerminalView, exitCode: Int32?) { session?.terminalEnded(tab, epoch: epoch) }
+}
+
+struct TerminalHost: NSViewRepresentable {
+    let session: Session
+    let tab: TerminalTab
+    let fontSize: Double
+    let isFocused: Bool
+    @Environment(TerminalPool.self) private var pool
+    @Environment(\.colorScheme) private var scheme
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    @MainActor final class Coordinator {
+        var theme: TerminalTheme?
+        var shown: UUID?
+        var wantsFocus = false
+
+        /// 把键盘交给终端。卡片或抽屉淡出结束时，SwiftUI 会把焦点收走，所以动画之后要再确认；
+        /// 用户已经在别的输入框里打字时不抢。
+        func claimFocus(for view: NSView) {
+            for delay in [0, 0.2, 0.6] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak view] in
+                    guard let self, self.wantsFocus, let view, let window = view.window, window.firstResponder !== view,
+                        !(window.firstResponder is NSText)
+                    else { return }
+                    window.makeFirstResponder(view)
+                }
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ container: NSView, context: Context) {
+        let view = pool.view(for: tab, in: session)
+        let isNew = view.superview !== container
+        if isNew {
+            container.subviews.forEach { $0.removeFromSuperview() }
+            view.frame = container.bounds
+            view.autoresizingMask = [.width, .height]
+            container.addSubview(view)
+        }
+        let theme = scheme == .dark ? TerminalTheme.dark : .light
+        if isNew || context.coordinator.theme != theme {
+            view.apply(theme)
+            context.coordinator.theme = theme
+        }
+        if view.font.pointSize != fontSize { view.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular) }
+        // 刚打开、切换页签、或者关掉抽屉时，把键盘还给终端。
+        let shouldClaim = isFocused && (isNew || context.coordinator.shown != tab.id || !context.coordinator.wantsFocus)
+        context.coordinator.shown = tab.id
+        context.coordinator.wantsFocus = isFocused
+        if shouldClaim { context.coordinator.claimFocus(for: view) }
+    }
+}
+
+extension LocalProcessTerminalView {
+    fileprivate func apply(_ theme: TerminalTheme) {
+        installColors(theme.ansi.map { value in
+            SwiftTerm.Color(red8: UInt16(value >> 16 & 0xFF), green8: UInt16(value >> 8 & 0xFF), blue8: UInt16(value & 0xFF))
+        })
+        nativeForegroundColor = Palette.hex(theme.foreground)
+        nativeBackgroundColor = Palette.hex(theme.background)
+        caretColor = Palette.hex(theme.caret)
+        selectedTextBackgroundColor = Palette.hex(theme.selection)
+    }
+}

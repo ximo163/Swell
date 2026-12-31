@@ -26,6 +26,7 @@ public final class HealthMonitor {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var asked: Double = 0
     @ObservationIgnored private var latency: Double?
+    @ObservationIgnored private var hasAnswered = false
     @ObservationIgnored private var lastFrame: HealthFrame?
 
     init() {}
@@ -73,6 +74,7 @@ public final class HealthMonitor {
         process = nil
         lastFrame = nil
         latency = nil
+        hasAnswered = false
         sample = nil
         cpuHistory = []
         state = .off
@@ -83,7 +85,9 @@ public final class HealthMonitor {
     private func receive(_ event: HealthFrameParser.Event) {
         switch event {
         case .pong:
-            latency = Self.now - asked
+            // 第一次的等待里包含服务器启动 shell 的时间，不是网络延迟。
+            if hasAnswered { latency = Self.now - asked }
+            hasAnswered = true
         case .frame(var frame):
             if let system = frame.first("unsupported") {
                 state = .unavailable(tr("还不支持查看 {0} 的健康状态", system))

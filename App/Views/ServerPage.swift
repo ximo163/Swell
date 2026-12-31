@@ -48,6 +48,8 @@ struct ServerPage: View {
                 }
             }
             .frame(height: 36)
+            // “连接”一按就换成了“停止”，回弹由这一行接着做完。
+            .nudge(session.phase == .connecting, amount: 0.13, anchor: .leading)
             .padding(.top, 26)
         }
         .frame(maxWidth: 460, alignment: .leading)

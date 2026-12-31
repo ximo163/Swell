@@ -59,7 +59,7 @@ struct SessionView: View {
 
     @ViewBuilder private var drawer: some View {
         if let panel = ui.panel, session.phase == .connected {
-            Drawer(identity: panel.rawValue) {
+            Drawer {
                 switch panel {
                 case .files: FilesPanel(files: session.files)
                 case .forwards: ForwardsPanel(server: server, session: session)
@@ -70,8 +70,10 @@ struct SessionView: View {
             .frame(maxHeight: panel == .health ? 440 : .infinity)
             .frame(maxHeight: .infinity, alignment: .top)
             .padding(.top, WaterLine.height + 6).padding([.trailing, .bottom], 10)
-            .transition(.move(edge: .trailing))
             .onExitCommand { ui.panel = nil }
+            .transition(.move(edge: .trailing))
+            // 每个抽屉是独立的一块：换的时候旧的滑走，新的滑进来。
+            .id(panel)
         }
     }
 

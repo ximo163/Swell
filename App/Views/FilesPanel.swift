@@ -101,7 +101,8 @@ struct FilesPanel: View {
     private var list: some View {
         List(files.entries, selection: $selection) { entry in
             FileRow(entry: entry) { files.download([entry], to: downloads) }
-                .onDrag { promise(entry) }
+                // 列表里要用 itemProvider：onDrag 会吞掉单击，行就选不中了。
+                .itemProvider { promise(entry) }
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 8))
         }

@@ -183,21 +183,24 @@ final class SwellUITests: XCTestCase {
             .press(forDuration: 0.2, thenDragTo: window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 760, dy: 480)))
         wait("connect").click()
         wait("bar.files", 30).click()
-        wait("file.from-terminal.txt")
+        // 双击进入文件夹。
+        wait("file.溪流").doubleClick()
+        XCTAssertTrue(waitFor(element("files.path"), value: "/Users/\(env["SWELL_TEST_USER"] ?? "swelltest")/溪流"))
         shoot("20-small-window")
 
+        let middle = CGVector(dx: 0.5, dy: 0.5)
         let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
         finder.activate()
         let source = finder.descendants(matching: .any).matching(NSPredicate(format: "value == 'drag-in.txt' OR title == 'drag-in.txt'")).firstMatch
         XCTAssertTrue(source.waitForExistence(timeout: 10), finder.debugDescription)
-        source.press(forDuration: 0.6, thenDragTo: element("files.list"))
+        source.coordinate(withNormalizedOffset: middle)
+            .press(forDuration: 0.6, thenDragTo: element("files.list").coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.4)))
         wait("file.drag-in.txt", 20)
         shoot("21-dragged-in")
 
         app.activate()
         let desktop = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 1)).withOffset(CGVector(dx: 0, dy: 60))
-        element("file.from-terminal.txt").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.6, thenDragTo: desktop)
+        element("file.drag-in.txt").coordinate(withNormalizedOffset: middle).press(forDuration: 0.6, thenDragTo: desktop)
         Thread.sleep(forTimeInterval: 5)
         let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screen.name = "22-dragged-out"

@@ -32,8 +32,6 @@ struct DrawerShape: Shape {
 
 /// 从右侧滑出的浮层，盖在终端上面，不挤压终端。
 struct Drawer<Content: View>: View {
-    /// 换内容时边缘也会荡一下。
-    let identity: String
     @ViewBuilder var content: Content
     @State private var bulge: CGFloat = 34
     @State private var lag: CGFloat = 26
@@ -51,19 +49,11 @@ struct Drawer<Content: View>: View {
                     .shadow(color: Palette.shadow.opacity(0.10), radius: 2, y: 1)
                     .shadow(color: Palette.shadow.opacity(0.20), radius: 26, y: 12)
             }
-            .onAppear { release() }
-            .onChange(of: identity) {
-                bulge = 20
-                lag = 14
-                release()
+            .onAppear {
+                withAnimation(Motion.trailing) { bulge = 0 }
+                // 内容只慢半拍，不来回晃，免得字冲出边缘。
+                withAnimation(Motion.drawer) { lag = 0 }
             }
-    }
-
-    private func release() {
-        withAnimation(Motion.trailing) {
-            bulge = 0
-            lag = 0
-        }
     }
 }
 

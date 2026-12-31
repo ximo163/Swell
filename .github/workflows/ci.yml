@@ -96,8 +96,8 @@ jobs:
           osascript -e 'tell application "Finder" to set bounds of front window to {0, 470, 440, 768}'
           bash scripts/ui-test.sh test4DragWithFinder
           ls -la "$HOME/Desktop"
-          test -f "$HOME/Desktop/from-terminal.txt"
-          sudo grep -q "hello from finder" /Users/swelltest/drag-in.txt
+          sudo grep "hello from finder" /Users/swelltest/溪流/drag-in.txt
+          grep "hello from finder" "$HOME/Desktop/drag-in.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -15,12 +15,12 @@ enum Palette {
     /// 浮起的面板和卡片。
     static let stone = dynamic(0xFFFFFF, 0x1B2A2E)
 
-    static let ink = dynamic(0x16282B, 0xDDE9E7)
+    static let ink = Color(nsColor: inkNS)
     static let inkSoft = dynamic(0x4C6164, 0xA3B7B6)
-    static let inkFaint = dynamic(0x66797B, 0x81979A)
+    static let inkFaint = Color(nsColor: inkFaintNS)
     static let hairline = ink.opacity(0.10)
 
-    static let accent = dynamic(0x0F7873, 0x58C7BC)
+    static let accent = Color(nsColor: accentNS)
     static let accentLight = dynamic(0x1C918A, 0x7ADBD1)
     static let onAccent = dynamic(0xFFFFFF, 0x06201F)
 
@@ -29,6 +29,11 @@ enum Palette {
     static let strained = dynamic(0xC2412D, 0xF07F68)
 
     static let shadow = dynamic(0x16282B, 0x000000)
+
+    // AppKit 的视图用这几份。
+    static let inkNS = dynamicNS(0x16282B, 0xDDE9E7)
+    static let inkFaintNS = dynamicNS(0x66797B, 0x81979A)
+    static let accentNS = dynamicNS(0x0F7873, 0x58C7BC)
 
     static func dynamic(_ light: UInt32, _ dark: UInt32) -> Color { Color(nsColor: dynamicNS(light, dark)) }
 

@@ -209,8 +209,14 @@ final class SwellUITests: XCTestCase {
         app.terminate()
     }
 
+    /// 开关的值有时是数字、有时是文字，统一成文字再比。
     private func waitFor(_ element: XCUIElement, value: String) -> Bool {
-        let predicate = NSPredicate(format: "value == %@", value)
-        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)], timeout: 10) == .completed
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if let current = element.value, "\(current)" == value { return true }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        XCTContext.runActivity(named: "值是 \(String(describing: element.value))，应为 \(value)") { _ in }
+        return false
     }
 }

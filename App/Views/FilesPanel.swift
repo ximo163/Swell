@@ -1,7 +1,6 @@
 import AppKit
 import SwellCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct FilesPanel: View {
     let files: FileBrowser
@@ -99,53 +98,51 @@ struct FilesPanel: View {
     // MARK: 列表
 
     private var list: some View {
-        List(files.entries, selection: $selection) { entry in
-            FileRow(entry: entry) { files.download([entry], to: downloads) }
-                // 列表里要用 itemProvider：onDrag 会吞掉单击，行就选不中了。
-                .itemProvider { promise(entry) }
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 8))
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .environment(\.defaultMinListRowHeight, 30)
-        .contextMenu(forSelectionType: String.self) { ids in
-            menu(files.entries.filter { ids.contains($0.id) })
-        } primaryAction: { ids in
-            // 双击文件夹是进入，双击文件是下载。
-            let chosen = files.entries.filter { ids.contains($0.id) }
-            if chosen.count == 1, chosen[0].isDirectory {
-                Task { await files.open(chosen[0].path) }
-            } else {
-                files.download(chosen, to: downloads)
-            }
-        }
+        FileTable(
+            entries: files.entries, selection: $selection, open: open, download: { files.download($0, to: downloads) },
+            fulfil: { try await files.download($0, exactlyTo: $1) }, menu: menu
+        )
         .overlay {
             if files.entries.isEmpty, !files.isLoading, !files.path.isEmpty {
                 Text(tr("空文件夹，把文件拖进来就能上传")).font(Typeface.body(12)).foregroundStyle(Palette.inkFaint)
+                    .allowsHitTesting(false)
             }
         }
-        .accessibilityIdentifier("files.list")
     }
 
-    @ViewBuilder private func menu(_ chosen: [RemoteEntry]) -> some View {
-        if chosen.isEmpty {
-            Button(tr("新建文件夹")) { begin(.folder, "") }
-            Button(tr("刷新")) { Task { await files.refresh() } }
+    /// 双击文件夹是进入，双击文件是下载。
+    private func open(_ chosen: [RemoteEntry]) {
+        if chosen.count == 1, chosen[0].isDirectory {
+            Task { await files.open(chosen[0].path) }
         } else {
-            Button(tr("下载")) { files.download(chosen, to: downloads) }
-            Button(tr("下载到…")) { chooseDestination(chosen) }
-            if chosen.count == 1 {
-                Divider()
-                Button(tr("重命名…")) { begin(.rename(chosen[0]), chosen[0].name) }
-                Button(tr("复制路径")) {
+            files.download(chosen, to: downloads)
+        }
+    }
+
+    private func menu(_ chosen: [RemoteEntry]) -> [FileMenuItem?] {
+        guard !chosen.isEmpty else {
+            return [
+                FileMenuItem(title: tr("新建文件夹")) { begin(.folder, "") },
+                FileMenuItem(title: tr("刷新")) { Task { await files.refresh() } },
+            ]
+        }
+        var items: [FileMenuItem?] = [
+            FileMenuItem(title: tr("下载")) { files.download(chosen, to: downloads) },
+            FileMenuItem(title: tr("下载到…")) { chooseDestination(chosen) },
+            nil,
+        ]
+        if chosen.count == 1 {
+            items += [
+                FileMenuItem(title: tr("重命名…")) { begin(.rename(chosen[0]), chosen[0].name) },
+                FileMenuItem(title: tr("复制路径")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(chosen[0].path, forType: .string)
-                }
-            }
-            Divider()
-            Button(tr("删除…"), role: .destructive) { confirmDeletion(chosen) }
+                },
+                nil,
+            ]
         }
+        items.append(FileMenuItem(title: tr("删除…")) { confirmDeletion(chosen) })
+        return items
     }
 
     private func confirmDeletion(_ chosen: [RemoteEntry]) {
@@ -153,29 +150,6 @@ struct FilesPanel: View {
             title: chosen.count == 1 ? tr("删除「{0}」？", chosen[0].name) : tr("删除这 {0} 项？", chosen.count),
             message: tr("会从服务器上永久删除，没有废纸篓可以恢复。"), action: tr("删除")
         ) { Task { for entry in chosen { await files.delete(entry) } } }
-    }
-
-    /// 往访达拖时才开始下载。
-    private func promise(_ entry: RemoteEntry) -> NSItemProvider {
-        let provider = NSItemProvider()
-        provider.suggestedName = entry.name
-        let type = entry.isDirectory ? UTType.folder : UTType(filenameExtension: (entry.name as NSString).pathExtension) ?? .data
-        let files = files
-        provider.registerFileRepresentation(forTypeIdentifier: type.identifier, visibility: .all) { completion in
-            Task { @MainActor in
-                let folder = FileManager.default.temporaryDirectory.appendingPathComponent("swell-drag-\(UUID().uuidString)")
-                do {
-                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                    let target = folder.appendingPathComponent(entry.name)
-                    try await files.download(entry, exactlyTo: target)
-                    completion(target, false, nil)
-                } catch {
-                    completion(nil, false, error)
-                }
-            }
-            return nil
-        }
-        return provider
     }
 
     // MARK: 底部
@@ -225,39 +199,6 @@ private struct PathField: View {
             .onAppear { text = path }
             .onChange(of: path) { text = path }
             .accessibilityIdentifier("files.path")
-    }
-}
-
-private struct FileRow: View {
-    let entry: RemoteEntry
-    let download: () -> Void
-    @State private var isHovering = false
-
-    var body: some View {
-        HStack(spacing: 9) {
-            Image(systemName: symbol).foregroundStyle(entry.isDirectory ? Palette.accent : Palette.inkFaint).frame(width: 18)
-                .accessibilityHidden(true)
-            Text(entry.name).lineLimit(1).truncationMode(.middle).accessibilityIdentifier("file.\(entry.name)")
-            Spacer(minLength: 8)
-            if isHovering {
-                Button(action: download) { Image(systemName: "arrow.down.circle.fill") }
-                    .buttonStyle(.quiet).help(tr("下载到“下载”文件夹")).accessibilityLabel(tr("下载"))
-            } else {
-                VStack(alignment: .trailing, spacing: 0) {
-                    if !entry.isDirectory, let size = entry.attributes.size { Text(Format.bytes(Int64(size))) }
-                    Text(Format.date(entry.attributes.modified))
-                }
-                .font(Typeface.figure(10, .regular)).foregroundStyle(Palette.inkFaint)
-            }
-        }
-        .frame(height: 30)
-        .contentShape(Rectangle())
-        .onHover { isHovering = $0 }
-    }
-
-    private var symbol: String {
-        if entry.isDirectory { return "folder.fill" }
-        return entry.attributes.isSymlink ? "arrow.up.forward.square" : "doc"
     }
 }
 

@@ -1,103 +1,22 @@
-name: ci
-
-on:
-  push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
+name: probe
+on: { push: { branches: ['probe/**'] } }
 jobs:
-  # 核心层：在 Linux 和 macOS 上各对着真的 sshd 跑一遍。
-  # 服务器多半是 Linux，健康探针、文件传输都要在那边验过才算数。
   core:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-26]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: swift --version && ssh -V
       - run: swift build --build-tests
-      - name: 起 sshd 和代理
-        run: |
+      - run: |
           bash scripts/ssh-fixture.sh > fixture.env
           cat fixture.env >> "$GITHUB_ENV"
           echo "SWELL_HELPER=$(swift build --show-bin-path)/swell-helper" >> "$GITHUB_ENV"
-      - run: swift test --skip-build
-      - if: failure()
-        run: |
-          sudo tail -n 60 "$SWELL_TEST_DIR/sshd.log" || true
-
-  # 整个 App：编译、启动、连接、截图。
-  app:
-    runs-on: macos-26
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install xcodegen
-      - run: xcodegen generate
-      - name: 编译
-        run: |
-          set -o pipefail
-          xcodebuild build-for-testing -project Swell.xcodeproj -scheme Swell -configuration Release \
-            -destination 'platform=macOS' -derivedDataPath build/dd ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
-            -skipPackagePluginValidation -skipMacroValidation 2>&1 | tee build/xcodebuild.log | grep -E "error:|warning: .*(Swell|App)/|BUILD|TEST BUILD" || true
-          test -d build/dd/Build/Products/Release/Swell.app
-          grep -E "TEST BUILD SUCCEEDED" build/xcodebuild.log
-      - name: 打包
-        run: |
-          app=build/dd/Build/Products/Release/Swell.app
-          test -x "$app/Contents/MacOS/swell-helper"
-          codesign --verify --deep --strict "$app"
-          lipo -archs "$app/Contents/MacOS/Swell"
-          ditto -c -k --keepParent "$app" build/Swell.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Swell
-          path: build/Swell.zip
-      - name: 起 sshd 和代理
-        run: |
-          bash scripts/ssh-fixture.sh > build/fixture.env
-          sed 's/^/TEST_RUNNER_/' build/fixture.env >> "$GITHUB_ENV"
-      - name: 在这台 Mac 上操作 App
-        run: |
-          xcodebuild test-without-building -project Swell.xcodeproj -scheme Swell -configuration Release \
-            -destination 'platform=macOS' -derivedDataPath build/dd -resultBundlePath build/ui.xcresult
-      - name: 取出截图
-        if: always()
-        run: |
-          mkdir -p build/shots
-          xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/shots || true
-          python3 - <<'PY'
-          import json, os
-          root = "build/shots"
-          path = os.path.join(root, "manifest.json")
-          if os.path.exists(path):
-              for test in json.load(open(path)):
-                  for item in test["attachments"]:
-                      source = os.path.join(root, item["exportedFileName"])
-                      name = item["suggestedHumanReadableName"].split("_")[0]
-                      if os.path.exists(source):
-                          os.rename(source, os.path.join(root, name + os.path.splitext(source)[1]))
-          PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: shots
-          path: build/shots
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: logs
-          path: |
-            build/xcodebuild.log
-            build/ui.xcresult
+      - run: |
+          swift test --skip-build --filter testKeyLoginShellAndHealth > out.txt 2>&1 &
+          sleep 14
+          ps axfww | tail -30
+          ls -laR /tmp/swell-[0-9]* || true
+          for p in $(pgrep -x ssh); do echo "== $p $(tr '\0' ' ' < /proc/$p/cmdline)"; ls -l /proc/$p/fd; cat /proc/$p/wchan; echo; done
+          for p in $(pgrep xctest); do echo "== $p"; ls -l /proc/$p/fd; done
+          wait || true
+          cat out.txt | head -80

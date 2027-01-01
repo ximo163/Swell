@@ -298,6 +298,36 @@ final class SwellUITests: XCTestCase {
         app.terminate()
     }
 
+    /// 连上两台，什么都不做。开销由 scripts/idle.sh 从外面量。
+    func test7Idle() throws {
+        launch(language: "zh-Hans")
+        // 前面的用例留下了配置就直接用，单独跑时自己建一台。
+        let first = element("empty.new")
+        if first.waitForExistence(timeout: 4) {
+            first.click()
+            fill("address", "127.0.0.1")
+            fill("port", env["SWELL_TEST_PORT"] ?? "2222")
+            fill("user", env["SWELL_TEST_USER"] ?? "swelltest")
+            fill("name", "山涧")
+            app.buttons["密码"].firstMatch.click()
+            fill("password", env["SWELL_TEST_PASSWORD"] ?? "")
+            element("save").click()
+        }
+        wait("server.山涧").click()
+        connectAndTrust()
+        if !element("server.山涧 副本").exists {
+            element("server.山涧").rightClick()
+            app.menuItems["复制一份"].firstMatch.click()
+        }
+        wait("server.山涧 副本").click()
+        connectAndTrust()
+        shoot("70-idle")
+        Thread.sleep(forTimeInterval: 55)
+        XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
+        Thread.sleep(forTimeInterval: 45)
+        app.terminate()
+    }
+
     private func waitFor(label: String, _ id: String) -> Bool {
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline {

@@ -287,7 +287,12 @@ final class SwellUITests: XCTestCase {
         wait("forward.takeOver.23456")
         XCTAssertTrue(waitFor(label: "没有转发", "forward.status.23456"))
         shoot("24-held-by-another-server")
-        element("forward.takeOver.23456").click()
+        for id in ["forward.takeOver.23456", "forward.23456", "forward.retry.\(env["SWELL_TEST_PROXY_PORT"] ?? "")", "forward.new", "panel.close"] {
+            XCTContext.runActivity(named: "hittable \(id) \(element(id).isHittable) \(element(id).frame)") { _ in }
+        }
+        XCTContext.runActivity(named: "windows \(app.windows.allElementsBoundByIndex.map(\.frame))") { _ in }
+        // 直接在按钮的位置点一下鼠标，和用户的操作一样。
+        element("forward.takeOver.23456").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         XCTAssertTrue(waitFor(label: "通了", "forward.status.23456"))
         wait("panel.close").click()
         element("server.山涧").click()

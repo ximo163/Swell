@@ -64,7 +64,7 @@ struct SessionView: View {
                 case .files:
                     Bubble(anchor: UnitPoint(x: 0.90, y: 0)) { FilesPanel(files: session.files).frame(width: 392) }
                 case .forwards:
-                    Bubble(anchor: UnitPoint(x: 0.68, y: 0)) { ForwardsPanel(server: server, session: session).frame(width: 360) }
+                    Bubble(anchor: UnitPoint(x: 0.68, y: 0)) { ForwardsPanel(server: server, session: session).frame(width: 384) }
                 case .health:
                     Bubble(anchor: UnitPoint(x: 0.45, y: 0)) {
                         HealthPanel(monitor: session.health, water: server.water).frame(width: 350)
@@ -170,14 +170,7 @@ private struct SessionBar: View {
             tabs
             Spacer(minLength: 8)
             HealthReadout(monitor: session.health, isOn: ui.panel == .health) { ui.toggle(.health) }
-            Button { ui.toggle(.forwards) } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.left.arrow.right")
-                    if activeForwards > 0 { Text("\(activeForwards)").font(Typeface.figure(13, .bold)) }
-                }
-            }
-            .buttonStyle(.toggle(ui.panel == .forwards)).help(tr("端口转发")).accessibilityLabel(tr("端口转发"))
-            .accessibilityIdentifier("bar.forwards")
+            ForwardsReadout(forwards: session.forwards, isOn: ui.panel == .forwards) { ui.toggle(.forwards) }
             Button { ui.toggle(.files) } label: {
                 HStack(spacing: 6) {
                     if let progress { ProgressRing(fraction: progress) } else { Image(systemName: "folder.fill") }
@@ -190,8 +183,6 @@ private struct SessionBar: View {
         .frame(height: 60)
         .disabled(session.phase != .connected)
     }
-
-    private var activeForwards: Int { session.forwardStates.values.filter { $0 == .on }.count }
 
     /// 面板关着时，也能从按钮上看到传输进度。
     private var progress: Double? {
@@ -255,6 +246,36 @@ private struct HealthReadout: View {
         guard let sample = monitor.sample else { return "" }
         guard let concern = sample.concern else { return Format.latency(sample.latency) }
         return "\(concern.title) \(Format.percent(sample.value(of: concern)))"
+    }
+}
+
+/// 全通时只有条数；有没成的就写“成了几条/共几条”，再加一个记号，不用点开也知道。
+private struct ForwardsReadout: View {
+    let forwards: Forwarder
+    let isOn: Bool
+    let action: () -> Void
+    @Environment(\.water) private var water
+
+    var body: some View {
+        let total = forwards.wanted.count
+        let good = forwards.good.count
+        let trouble: ForwardMark? = !forwards.failed.isEmpty ? .failed : !forwards.doubtful.isEmpty ? .doubtful : nil
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.left.arrow.right")
+                if total > 0 { Text(good == total ? "\(total)" : "\(good)/\(total)").font(Typeface.figure(13, .bold)) }
+                if let trouble {
+                    Image(systemName: trouble.symbol).foregroundStyle(isOn ? water.colors.on : trouble.color)
+                        .transition(.scale(scale: 0.2).combined(with: .opacity))
+                }
+            }
+            .nudge(trouble, amount: 0.3)
+            .animation(Motion.bubbleX, value: trouble)
+        }
+        .buttonStyle(.toggle(isOn))
+        .help(([tr("端口转发")] + forwards.summary.map(\.text)).joined(separator: "\n"))
+        .accessibilityLabel(([tr("端口转发")] + forwards.summary.map(\.text)).joined(separator: " "))
+        .accessibilityIdentifier("bar.forwards")
     }
 }
 

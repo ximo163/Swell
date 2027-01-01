@@ -8,11 +8,6 @@ public struct TerminalTab: Identifiable, Equatable, Sendable {
     public internal(set) var epoch = 0
 }
 
-public enum ForwardState: Equatable, Sendable {
-    case off, starting, on
-    case failed(String)
-}
-
 /// 到一台服务器的连接。终端、文件、健康、端口转发都走同一条 ssh 主连接。
 @MainActor @Observable
 public final class Session: Identifiable {
@@ -30,7 +25,7 @@ public final class Session: Identifiable {
     public private(set) var phase: Phase = .idle
     public private(set) var terminals: [TerminalTab] = []
     public var activeTerminal: UUID?
-    public private(set) var forwardStates: [UUID: ForwardState] = [:]
+    public let forwards: Forwarder
     public let health = HealthMonitor()
     @ObservationIgnored public private(set) lazy var files = FileBrowser { [weak self] in
         guard let self else { throw SFTPError.disconnected("") }
@@ -49,7 +44,8 @@ public final class Session: Identifiable {
     @ObservationIgnored private var usedSecrets: Set<String> = []
     @ObservationIgnored private var nextNumber = 1
 
-    init(id: UUID, library: ServerLibrary, broker: AskBroker, runtime: Runtime) {
+    init(id: UUID, library: ServerLibrary, broker: AskBroker, runtime: Runtime, everyone: @escaping () -> [Forwarder]) {
+        forwards = Forwarder(owner: id, library: library, everyone: everyone)
         self.id = id
         self.library = library
         self.broker = broker
@@ -71,8 +67,10 @@ public final class Session: Identifiable {
                 phase = .connected
                 master?.clearErrors()
                 resumeTerminals()
-                if let plan { health.start(plan.exec(HealthProbe.command)) }
-                for forward in server.forwards where forward.enabled { await setForward(forward, on: true) }
+                if let plan, let master {
+                    health.start(plan.exec(HealthProbe.command))
+                    await forwards.start(plan, master)
+                }
             } catch {
                 guard mine == attempt else { return }
                 tearDown()
@@ -94,12 +92,15 @@ public final class Session: Identifiable {
         self.master = master
         try master.start()
         let ended = Locked(false)
-        Task { [weak self] in
+        // 单独抓住 `forwards`：服务器被删掉时会话已经没了，仍要通知在等端口的规则。
+        Task { [weak self, forwards] in
             await master.waitForExit()
             // 进程先退出，错误信息可能还差一点没读完。
             try? await Task.sleep(for: .milliseconds(50))
             ended.with { $0 = true }
             self?.masterEnded(mine)
+            // ssh 真正退出之后，它占着的端口才空出来。
+            forwards.announceRelease()
         }
 
         // 认证通过后 ssh 才会建控制套接字，它出现就是连上了。
@@ -139,7 +140,7 @@ public final class Session: Identifiable {
             Task { try? await sftp.value.close() }
             self.sftp = nil
         }
-        forwardStates = [:]
+        forwards.stop()
         master?.stop()
         master = nil
         if let plan { try? FileManager.default.removeItem(at: plan.directory) }
@@ -196,28 +197,6 @@ public final class Session: Identifiable {
             // 下次再打开时重试，而不是一直记着这次失败。
             if sftp == task { sftp = nil }
             throw error
-        }
-    }
-
-    // MARK: 端口转发
-
-    public func forwardState(_ id: UUID) -> ForwardState { forwardStates[id] ?? .off }
-
-    public func setForward(_ forward: Forward, on: Bool) async {
-        guard phase == .connected, let plan else { return }
-        let mine = attempt
-        if on { forwardStates[forward.id] = .starting }
-        let result = try? await plan.control(on ? "forward" : "cancel", forward.sshArguments).run()
-        guard mine == attempt else { return }
-        if !on {
-            forwardStates[forward.id] = .off
-        } else if result?.status == 0 {
-            forwardStates[forward.id] = .on
-        } else {
-            forwardStates[forward.id] = .failed(
-                forward.kind == .remote
-                    ? tr("服务器的 {0} 端口用不了，可能已被占用，或服务器不允许转发", forward.listenPort)
-                    : tr("本机的 {0} 端口用不了，可能已被占用", forward.listenPort))
         }
     }
 

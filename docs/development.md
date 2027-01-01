@@ -26,7 +26,7 @@ swift test             # 没有 ssh 环境时，连接相关的用例会跳过
 | `core`（Ubuntu、macOS 各一次） | 单元测试，再对着真的 sshd 和代理测连接、密码、断线重连、代理、跳板机、转发、文件 |
 | `app`（macOS） | 编译通用二进制，启动真的 App，像用户一样操作一遍并截图 |
 
-- `scripts/ssh-fixture.sh` 起 sshd、建测试用户、起代理。它会新建系统用户，所以只许在 CI 上运行。
+- `scripts/ssh-fixture.sh` 起两个 sshd（一个不许转发）、建测试用户、起代理。它会新建系统用户，所以只许在 CI 上运行。
 - 产物 `Swell` 是可以直接用的 App，`shots` 是每一步的截图。改界面后先看截图。
 
 界面测试分四段，由 `scripts/ui-test.sh` 逐段跑：浅色中文主流程、深色英文重新打开、动画录屏、和访达互相拖文件。

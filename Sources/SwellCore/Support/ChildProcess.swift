@@ -10,7 +10,7 @@ import Glibc
 /// 它在 Linux 上靠“子进程继承的套接字被关闭”判断退出，而 ssh 一启动就会关掉继承来的描述符，
 /// 于是它误以为 ssh 已经结束，并卡住其它所有子进程的退出通知。
 final class ChildProcess: @unchecked Sendable {
-    private let pid: pid_t
+    let pid: pid_t
     /// 还没回收时才能发信号，回收之后这个编号可能已经属于别的进程。
     private let isAlive = Locked(true)
 

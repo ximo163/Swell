@@ -15,8 +15,11 @@ public struct SSHFailure: LocalizedError, Equatable, Sendable {
 
     /// 从 ssh 的错误输出里认出常见情况，认不出就原样给出最后一行。
     static func explain(_ output: String) -> SSHFailure {
+        // 连上之后，某条端口转发的目标连不上也会写在这里（channel 3: open failed: … Connection refused），
+        // 那不是这条连接断开的原因。
+        let aside = ["channel ", "channel_", "bind ", "bind: ", "connect_to ", "mux_"]
         let lines = output.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
+            .filter { line in !line.isEmpty && !aside.contains { line.hasPrefix($0) } }
         // 代理出的问题，辅助程序已经说清楚了。
         if let own = lines.compactMap({ SocketError(line: $0) }).last { return SSHFailure(own.localizedDescription) }
 
@@ -39,7 +42,8 @@ public struct SSHFailure: LocalizedError, Equatable, Sendable {
             ("no matching host key type", tr("服务器只支持已经过时的加密方式，系统自带的 ssh 默认不接受。")),
             ("no matching key exchange method", tr("服务器只支持已经过时的加密方式，系统自带的 ssh 默认不接受。")),
         ]
-        for (needle, message) in known where output.contains(needle) { return SSHFailure(message) }
+        let text = lines.joined(separator: "\n")
+        for (needle, message) in known where text.contains(needle) { return SSHFailure(message) }
         return SSHFailure(lines.last.map { tr("连接失败：{0}", $0) } ?? tr("连接失败，ssh 没有给出原因。"), isGeneric: true)
     }
 }

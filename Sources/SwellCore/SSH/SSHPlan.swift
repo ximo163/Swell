@@ -155,6 +155,11 @@ struct SSHPlan {
         LaunchCommand(path: Self.ssh, arguments: channel + ["-T", "--", target.address, command], environment: environment)
     }
 
+    /// 从服务器那边连一次 `address`（主机:端口）。`-v` 是为了看得到“连上了”这条记录。
+    func reach(_ address: String) -> LaunchCommand {
+        LaunchCommand(path: Self.ssh, arguments: channel + ["-v", "-W", address, "--", target.address], environment: environment)
+    }
+
     var sftp: LaunchCommand {
         LaunchCommand(path: Self.ssh, arguments: channel + ["-s", "--", target.address, "sftp"], environment: environment)
     }

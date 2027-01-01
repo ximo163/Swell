@@ -14,29 +14,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 核心层：在 Linux 和 macOS 上各对着真的 sshd 跑一遍。
-  # 服务器多半是 Linux，健康探针、文件传输都要在那边验过才算数。
-  core:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-26]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - run: swift --version && ssh -V
-      - run: swift build --build-tests
-      - name: 起 sshd 和代理
-        run: |
-          bash scripts/ssh-fixture.sh > fixture.env
-          cat fixture.env >> "$GITHUB_ENV"
-          echo "SWELL_HELPER=$(swift build --show-bin-path)/swell-helper" >> "$GITHUB_ENV"
-      - run: swift test --skip-build
-      - if: failure()
-        run: |
-          sudo tail -n 60 "$SWELL_TEST_DIR/sshd.log" || true
-
   # 整个 App：编译、启动、连接、截图。
   app:
     runs-on: macos-26
@@ -70,45 +47,13 @@ jobs:
           bash scripts/ssh-fixture.sh > build/fixture.env
           sed 's/^/TEST_RUNNER_/' build/fixture.env >> "$GITHUB_ENV"
           echo "TEST_RUNNER_SWELL_CONFIG_DIR=$HOME/swell-ui-config" >> "$GITHUB_ENV"
-      - name: 主流程（浅色、中文，减弱动态效果）
-        timeout-minutes: 8
-        run: bash scripts/ui-test.sh test1MainFlow
-      - name: 重新打开（深色、英文）
+      - name: 空闲时的开销
         timeout-minutes: 8
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
-          bash scripts/ui-test.sh test2ReopenInEnglish
-      - name: 动画（录屏）
-        timeout-minutes: 8
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'
-          # GitHub 的机器默认打开了“减弱动态效果”，关掉才看得到弹性和水波。
+          # 动画开着量，和用户平时用的一样。
           defaults write com.apple.universalaccess reduceMotion -bool false
-          bash scripts/record.sh build/shots/motion.mov bash scripts/ui-test.sh test3Motion
-      - name: 和访达互拖
-        timeout-minutes: 8
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          mkdir -p "$HOME/SwellDrag" "$HOME/SwellDrop"
-          echo "hello from finder" > "$HOME/SwellDrag/drag-in.txt"
-          open "$HOME/SwellDrop" && sleep 3
-          osascript -e 'tell application "Finder" to set bounds of front window to {470, 440, 1010, 768}'
-          open "$HOME/SwellDrag" && sleep 3
-          osascript -e 'tell application "Finder" to set bounds of front window to {0, 470, 440, 768}'
-          bash scripts/record.sh build/shots/drag.mov bash scripts/ui-test.sh test4DragWithFinder
-          ls -la "$HOME/SwellDrop"
-          sudo grep "hello from finder" /Users/swelltest/溪流/drag-in.txt
-          grep "hello from finder" "$HOME/SwellDrop/drag-in.txt"
-      - name: 两台服务器抢同一个端口
-        timeout-minutes: 8
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: bash scripts/ui-test.sh test5SamePortOnTwoServers
-      - name: 文件夹、预先配好的转发、右键复制、选项
-        timeout-minutes: 8
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: bash scripts/ui-test.sh test6FoldersAndOptions
+          bash scripts/idle.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

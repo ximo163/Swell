@@ -196,14 +196,18 @@ private struct SessionBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(server.title).font(Typeface.title(20, .heavy)).lineLimit(1)
-                .contentShape(Rectangle()).onHover { isOverTitle = $0 }
-                // 放在浮出来的地址前面，否则两个会被当成同一个元素。
-                .accessibilityIdentifier("bar.title")
-                .overlay(alignment: .bottomLeading) { if isOverTitle, options.hoversAddress { addressTip } }
-            if options.showsAddress {
-                Text(server.subtitle).font(Typeface.code(11.5)).foregroundStyle(Palette.inkSoft).lineLimit(1).truncationMode(.middle)
-                    .layoutPriority(-1).accessibilityIdentifier("bar.address")
+            VStack(alignment: .leading, spacing: 0) {
+                Text(server.title).font(Typeface.title(20, .heavy)).lineLimit(1)
+                    .contentShape(Rectangle()).onHover { isOverTitle = $0 }
+                    // 放在浮出来的地址前面，否则两个会被当成同一个元素。
+                    .accessibilityIdentifier("bar.title")
+                    .overlay(alignment: .bottomLeading) { if isOverTitle, options.hoversAddress { addressTip } }
+                    .zIndex(1)
+                // 写在名称下面，窗口窄的时候也不和右边的按钮抢地方。
+                if options.showsAddress {
+                    Text(server.subtitle).font(Typeface.code(10.5)).foregroundStyle(Palette.inkSoft).lineLimit(1).truncationMode(.middle)
+                        .accessibilityIdentifier("bar.address")
+                }
             }
             tabs.padding(.leading, 6)
             Spacer(minLength: 8)

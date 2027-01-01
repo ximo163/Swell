@@ -284,7 +284,8 @@ private struct HealthReadout: View {
         Button(action: action) {
             switch monitor.state {
             case .live:
-                let isWide = room > 640
+                // 服务器的名称比这几个字重要，地方不宽裕就先换成图标。
+                let isWide = room > 740
                 HStack(spacing: isWide ? 12 : 8) {
                     if isWide {
                         HStack(spacing: 4) {

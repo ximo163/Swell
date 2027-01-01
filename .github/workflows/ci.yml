@@ -101,6 +101,10 @@ jobs:
           ls -la "$HOME/SwellDrop"
           sudo grep "hello from finder" /Users/swelltest/溪流/drag-in.txt
           grep "hello from finder" "$HOME/SwellDrop/drag-in.txt"
+      - name: 两台服务器抢同一个端口
+        timeout-minutes: 8
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash scripts/ui-test.sh test5SamePortOnTwoServers
       - uses: actions/upload-artifact@v4
         if: always()
         with:

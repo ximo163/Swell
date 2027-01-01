@@ -12,19 +12,29 @@ struct ForwardsPanel: View {
     @State private var host = "127.0.0.1"
     @State private var target = ""
     @State private var problem: String?
+    @State private var isAdding = false
 
     private var forwards: Forwarder { session.forwards }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PanelHeader(title: tr("端口转发")) { EmptyView() }
+            PanelHeader(title: tr("端口转发")) {
+                if !server.forwards.isEmpty {
+                    Button { withAnimation(Motion.layout) { isAdding.toggle() } } label: {
+                        Image(systemName: "plus").font(.system(size: 11, weight: .heavy))
+                    }
+                    .buttonStyle(.toggle(isAdding, size: .small)).help(tr("添加规则")).accessibilityLabel(tr("添加规则"))
+                    .accessibilityIdentifier("forward.new")
+                }
+            }
             summary
             // 规则少时面板就短，多到放不下才滚动。
             ViewThatFits(in: .vertical) {
                 rules
                 ScrollView { rules }
             }
-            editor
+            // 已经有规则时把表单收起来，地方留给状态。
+            if isAdding || server.forwards.isEmpty { editor.transition(.opacity) }
         }
         .task { await forwards.recheck() }
     }
@@ -113,6 +123,7 @@ struct ForwardsPanel: View {
         update { $0.append(rule) }
         listen = ""
         target = ""
+        isAdding = false
         Task { await forwards.open(rule) }
     }
 

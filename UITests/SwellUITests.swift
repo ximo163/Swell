@@ -65,7 +65,7 @@ final class SwellUITests: XCTestCase {
         wait("bar.files", 30)
     }
 
-    /// CI 按编号逐个跑，中间会切换系统设置：1 主流程，2 深色和英文，3 动画，4 和访达互拖。
+    /// CI 按编号逐个跑，中间会切换系统设置：1 主流程，2 深色和英文，3 动画，4 和访达互拖，5 两台服务器抢同一个端口。
     func test1MainFlow() throws {
         launch(language: "zh-Hans")
         wait("empty.new")
@@ -115,6 +115,7 @@ final class SwellUITests: XCTestCase {
         // 一条端口被别的程序占着（测试用的代理），一条目标没开：都要当场说明原因。
         let taken = env["SWELL_TEST_PROXY_PORT"] ?? "0"
         for (listen, target) in [(taken, "80"), ("23457", "1")] {
+            wait("forward.new").click()
             fill("forward.listen", listen)
             fill("forward.target", target)
             wait("forward.add").click()
@@ -268,6 +269,31 @@ final class SwellUITests: XCTestCase {
         screen.name = "22-dragged-out"
         screen.lifetime = .keepAlways
         add(screen)
+        app.terminate()
+    }
+
+    /// 复制出来的服务器带着同样的转发规则，必然撞端口：要说清是谁占着，并且能换过来。
+    func test5SamePortOnTwoServers() throws {
+        launch(language: "zh-Hans")
+        wait("server.山涧").click()
+        wait("connect").click()
+        wait("bar.files", 30)
+        element("server.山涧").rightClick()
+        app.menuItems["复制一份"].firstMatch.click()
+        wait("server.山涧 副本").click()
+        wait("connect").click()
+        wait("bar.files", 30)
+        wait("bar.forwards").click()
+        wait("forward.takeOver.23456")
+        XCTAssertTrue(waitFor(label: "没有转发", "forward.status.23456"))
+        shoot("24-held-by-another-server")
+        element("forward.takeOver.23456").click()
+        XCTAssertTrue(waitFor(label: "通了", "forward.status.23456"))
+        wait("panel.close").click()
+        element("server.山涧").click()
+        wait("bar.forwards").click()
+        wait("forward.takeOver.23456")
+        shoot("25-taken-by-the-copy")
         app.terminate()
     }
 

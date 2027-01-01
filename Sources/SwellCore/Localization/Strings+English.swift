@@ -302,6 +302,7 @@ extension Strings {
         "{0} 条通了": "{0} working",
         "{0} 条没转发": "{0} not forwarded",
         "{0} 条用不了": "{0} not usable",
+        "添加规则": "Add Rule",
         "改由这里转发": "Forward From Here",
         "重试": "Try Again",
         "复制": "Copy",

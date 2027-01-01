@@ -224,6 +224,7 @@ private struct HealthReadout: View {
     let monitor: HealthMonitor
     let isOn: Bool
     let action: () -> Void
+    @Environment(\.water) private var water
 
     var body: some View {
         Button(action: action) {
@@ -232,7 +233,7 @@ private struct HealthReadout: View {
                 case .live:
                     let level = monitor.sample?.level ?? .calm
                     Image(systemName: level.symbol)
-                        .foregroundStyle(isOn ? AnyShapeStyle(.foreground) : AnyShapeStyle(Palette.level(level)))
+                        .foregroundStyle(isOn ? water.colors.on : Palette.level(level))
                         .nudge(level, amount: 0.4)
                     Text(text).font(Typeface.figure(13, .bold)).contentTransition(.numericText())
                 case .waiting:

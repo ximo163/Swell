@@ -65,7 +65,7 @@ final class SwellUITests: XCTestCase {
         wait("bar.files", 30)
     }
 
-    /// CI 按编号逐个跑，中间会切换系统设置：1 主流程，2 深色和英文，3 动画，4 和访达互拖，5 两台服务器抢同一个端口。
+    /// CI 按编号逐个跑，中间会切换系统设置：1 主流程，2 深色和英文，3 动画，4 和访达互拖，5 两台服务器抢同一个端口，6 文件夹、预先配好的转发、右键复制、选项。
     func test1MainFlow() throws {
         launch(language: "zh-Hans")
         wait("empty.new")
@@ -296,6 +296,141 @@ final class SwellUITests: XCTestCase {
         wait("forward.takeOver.23456")
         shoot("25-taken-by-the-copy")
         app.terminate()
+    }
+
+    func test6FoldersAndOptions() throws {
+        launch(language: "zh-Hans")
+        wait("server.山涧")
+
+        // 新建服务器时就配好转发，带备注；只填不按“添加”也要存下。
+        element("sidebar.new").click()
+        fill("address", "127.0.0.1")
+        fill("port", env["SWELL_TEST_PORT"] ?? "2222")
+        fill("user", env["SWELL_TEST_USER"] ?? "swelltest")
+        fill("name", "预配")
+        app.buttons["密码"].firstMatch.click()
+        fill("password", env["SWELL_TEST_PASSWORD"] ?? "")
+        app.buttons["端口转发"].firstMatch.click()
+        fill("forward.listen", "24001")
+        fill("forward.target", env["SWELL_TEST_PORT"] ?? "2222")
+        element("forward.note").click()
+        paste("线上数据库")
+        element("forward.add").click()
+        wait("editor.forward.24001")
+        fill("forward.listen", "24002")
+        fill("forward.target", "1")
+        shoot("30-forwards-before-connecting")
+        element("save").click()
+
+        // 新建文件夹，把它放进去。建了文件夹，侧栏自动变宽。
+        app.typeKey("n", modifierFlags: [.command, .shift])
+        wait("folder.name").click()
+        paste("公司")
+        element("folder.save").click()
+        wait("folder.公司")
+        wait("sidebar.search")
+        element("server.预配").rightClick()
+        app.menuItems["移到文件夹"].firstMatch.click()
+        app.menuItems["公司"].firstMatch.click()
+        // 另一台用拖的。
+        let middle = CGVector(dx: 0.5, dy: 0.5)
+        element("server.云岭").coordinate(withNormalizedOffset: middle)
+            .press(forDuration: 0.6, thenDragTo: element("folder.公司").coordinate(withNormalizedOffset: middle), withVelocity: .slow, thenHoldForDuration: 0.8)
+        XCTAssertTrue(waitFor(label: "2 台", "folder.公司"), element("folder.公司").label)
+        shoot("31-folders")
+        element("folder.公司").click()
+        XCTAssertTrue(element("server.预配").waitForNonExistence(timeout: 5), "收起来就看不到里面的")
+        element("folder.公司").click()
+        wait("sidebar.search").click()
+        paste("预")
+        XCTAssertTrue(element("server.山涧").waitForNonExistence(timeout: 5))
+        shoot("32-search")
+        element("server.预配").click()
+        app.typeKey("a", modifierFlags: .command)
+
+        wait("connect").click()
+        wait("bar.files", 30)
+        wait("terminal")
+        // 连上就自动打开，备注也在。
+        wait("bar.forwards").click()
+        XCTAssertTrue(waitFor(label: "通了", "forward.status.24001"))
+        wait("forward.note.24001")
+        wait("forward.status.24002")
+        shoot("33-forwards-with-notes")
+
+        // 点终端，面板自己收起来。
+        element("terminal").coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.8)).click()
+        XCTAssertTrue(element("panel.close").waitForNonExistence(timeout: 5), "点别处要收起来")
+        // 按钮照常能开能关。
+        element("bar.health").click()
+        wait("panel.close")
+        element("bar.health").click()
+        XCTAssertTrue(element("panel.close").waitForNonExistence(timeout: 5))
+        // 文件面板不收。
+        element("bar.files").click()
+        wait("files.list")
+        element("terminal").coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.8)).click()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(element("files.list").exists, "文件面板不该自己收起来")
+        element("panel.close").click()
+
+        // 三项指标一直都在。
+        for name in ["CPU", "内存", "磁盘"] { XCTAssertTrue(waitFor(label: name, "bar.health"), element("bar.health").label) }
+
+        // 选中后按右键，直接复制。
+        Thread.sleep(forTimeInterval: 1)
+        element("terminal").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click()
+        paste("clear; for i in $(seq 60); do echo pickmepickmepickmepickmepickmepickmepickmepickme; done")
+        app.typeKey(.return, modifierFlags: [])
+        Thread.sleep(forTimeInterval: 2)
+        let word = element("terminal").coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        NSPasteboard.general.clearContents()
+        word.doubleClick()
+        Thread.sleep(forTimeInterval: 0.8)
+        word.rightClick()
+        shoot("34-right-click-copied")
+        XCTAssertEqual(NSPasteboard.general.string(forType: .string)?.hasPrefix("pickme"), true, "\(NSPasteboard.general.string(forType: .string) ?? "空")")
+        // 没选中文字时是菜单。
+        word.rightClick()
+        XCTAssertTrue(app.menuItems["粘贴"].firstMatch.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+
+        // 地址平时不显示，停在名字上才有。
+        XCTAssertFalse(element("bar.address").exists)
+        element("bar.title").hover()
+        wait("bar.addressTip")
+        shoot("35-address-on-hover")
+
+        // 选项马上生效：标题栏地址、深色界面、配色。
+        app.typeKey(",", modifierFlags: .command)
+        wait("showsAddress").click()
+        wait("bar.address")
+        choose("look", "深色")
+        screen("36-settings-general")
+        app.buttons["终端"].firstMatch.click()
+        choose("darkScheme", "Dracula")
+        screen("37-settings-terminal")
+        choose("terminalLook", "始终浅色")
+        Thread.sleep(forTimeInterval: 1)
+        screen("38-light-terminal-in-dark-app")
+        app.terminate()
+    }
+
+    private func choose(_ id: String, _ title: String) {
+        let found = wait(id)
+        let button = found.elementType == .popUpButton ? found : found.popUpButtons.firstMatch
+        (button.exists ? button : found).click()
+        app.menuItems[title].firstMatch.click()
+        Thread.sleep(forTimeInterval: 0.6)
+    }
+
+    /// 连设置窗口一起拍。
+    private func screen(_ name: String) {
+        Thread.sleep(forTimeInterval: 0.8)
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     private func waitFor(label: String, _ id: String) -> Bool {

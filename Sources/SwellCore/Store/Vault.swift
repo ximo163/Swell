@@ -4,8 +4,9 @@ import Foundation
 public struct SwellConfig: Codable, Equatable, Sendable {
     public var servers: [Server] = []
     public var fontSize: Double = 13
-    /// 终端的底色跟着系统变浅；没设过（nil）时始终是深色。可选是为了读得了旧配置。
-    public var terminalFollowsSystem: Bool?
+    /// 后来加的都是可选的，这样读得了旧配置。
+    public var folders: [Folder]?
+    public var preferences: Preferences?
     public init() {}
 }
 

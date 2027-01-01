@@ -26,6 +26,9 @@ struct ProxyTunnel {
         case .direct, .jump: throw SocketError("不支持的代理类型")
         }
         setTimeout(descriptor, seconds: 0)
+        // 有数据就发，不攒着。攒着的话，每个小请求都要多等一个来回，敲字和翻文件夹都会变慢。
+        var on: Int32 = 1
+        setsockopt(descriptor, Int32(IPPROTO_TCP), TCP_NODELAY, &on, socklen_t(MemoryLayout<Int32>.size))
         relay(descriptor)
     }
 

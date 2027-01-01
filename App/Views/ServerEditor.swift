@@ -8,46 +8,34 @@ struct ServerEditor: View {
     @Environment(UIState.self) private var ui
     @State private var showsProblems = false
     @FocusState private var addressFocused: Bool
+    @State private var page = Page.connection
+    @State private var draft = ForwardDraft()
 
     private var isNew: Bool { workspace.library.server(server.id) == nil }
     private var jumpChoices: [Server] { workspace.library.servers.filter { $0.id != server.id } }
 
+    private enum Page { case connection, forwards }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(isNew ? tr("新建服务器") : tr("编辑服务器")).font(Typeface.title(22, .heavy)).padding(.bottom, 18)
-            VStack(alignment: .leading, spacing: 10) {
-                FormRow(label: tr("地址")) {
-                    HStack(spacing: 8) {
-                        TextField(tr("域名或 IP"), text: $server.address).insetField().focused($addressFocused)
-                            .accessibilityIdentifier("address")
-                        TextField("22", text: port($server.port)).insetField().frame(width: 72).accessibilityIdentifier("port")
-                    }
-                }
-                FormRow(label: tr("用户名")) {
-                    TextField(NSUserName(), text: $server.user).insetField().accessibilityIdentifier("user")
-                }
-                FormRow(label: tr("名称")) {
-                    TextField(server.address.isEmpty ? tr("可以不填") : server.address, text: $server.name).insetField()
-                        .accessibilityIdentifier("name")
-                }
-                FormRow(label: tr("水色")) { colors }
-
-                divider
-                FormRow(label: tr("登录方式")) {
-                    SegmentedChoice(
-                        options: [(.automatic, tr("自动")), (.password, tr("密码")), (.key, tr("密钥文件"))], selection: $server.login.method)
-                }
-                login
-
-                divider
-                FormRow(label: tr("线路")) {
-                    SegmentedChoice(
-                        options: [(.direct, tr("直连")), (.socks5, "SOCKS5"), (.http, "HTTP"), (.jump, tr("跳板机"))], selection: $server.route.kind)
-                }
-                route
+            HStack(spacing: 16) {
+                Text(isNew ? tr("新建服务器") : tr("编辑服务器")).font(Typeface.title(22, .heavy)).fixedSize()
+                Spacer(minLength: 0)
+                SegmentedChoice(
+                    options: [
+                        (.connection, tr("连接")),
+                        (.forwards, server.forwards.isEmpty ? tr("端口转发") : tr("端口转发 {0}", server.forwards.count)),
+                    ], selection: $page
+                )
+                .frame(width: 220)
             }
-            .animation(Motion.layout, value: server.login.method)
-            .animation(Motion.layout, value: server.route.kind)
+            .padding(.bottom, 18)
+
+            // 窗口小放不下时才滚动，按钮一直看得到。
+            ViewThatFits(in: .vertical) {
+                form
+                ScrollView { form }
+            }
 
             if showsProblems, let problem = server.problems.first {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").font(Typeface.body(12)).foregroundStyle(Palette.strained)
@@ -71,6 +59,105 @@ struct ServerEditor: View {
         .padding(26)
         .environment(\.water, server.water)
         .onAppear { addressFocused = true }
+    }
+
+    @ViewBuilder private var form: some View {
+        switch page {
+        case .connection: connection
+        case .forwards: forwards
+        }
+    }
+
+    private var connection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            FormRow(label: tr("地址")) {
+                HStack(spacing: 8) {
+                    TextField(tr("域名或 IP"), text: $server.address).insetField().focused($addressFocused)
+                        .accessibilityIdentifier("address")
+                    TextField("22", text: port($server.port)).insetField().frame(width: 72).accessibilityIdentifier("port")
+                }
+            }
+            FormRow(label: tr("用户名")) {
+                TextField(NSUserName(), text: $server.user).insetField().accessibilityIdentifier("user")
+            }
+            FormRow(label: tr("名称")) {
+                TextField(server.address.isEmpty ? tr("可以不填") : server.address, text: $server.name).insetField()
+                    .accessibilityIdentifier("name")
+            }
+            if !workspace.library.folders.isEmpty {
+                FormRow(label: tr("文件夹")) {
+                    Picker("", selection: $server.folderID) {
+                        Text(tr("最外层")).tag(UUID?.none)
+                        ForEach(workspace.library.places) { Text(workspace.library.path(of: $0.id)).tag(UUID?.some($0.id)) }
+                    }
+                    .labelsHidden().accessibilityIdentifier("folder")
+                }
+            }
+            FormRow(label: tr("水色")) { colors }
+
+            divider
+            FormRow(label: tr("登录方式")) {
+                SegmentedChoice(
+                    options: [(.automatic, tr("自动")), (.password, tr("密码")), (.key, tr("密钥文件"))], selection: $server.login.method)
+            }
+            login
+
+            divider
+            FormRow(label: tr("线路")) {
+                SegmentedChoice(
+                    options: [(.direct, tr("直连")), (.socks5, "SOCKS5"), (.http, "HTTP"), (.jump, tr("跳板机"))], selection: $server.route.kind)
+            }
+            route
+        }
+        .animation(Motion.layout, value: server.login.method)
+        .animation(Motion.layout, value: server.route.kind)
+        .onChange(of: server.login.method) {
+            // 提示里写着默认的密钥，就真的替用户填上。
+            if server.login.method == .key, server.login.keyPath.isEmpty { server.login.keyPath = Login.defaultKeyPath() ?? "" }
+        }
+    }
+
+    // MARK: 端口转发
+
+    private var forwards: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(tr("在这里先配好，连接后会自动打开。")).foregroundStyle(Palette.inkSoft)
+            ForEach(server.forwards) { rule in
+                HStack(spacing: 6) {
+                    ForwardTitle(rule: rule)
+                    Spacer(minLength: 4)
+                    Button { draft = ForwardDraft(rule) } label: { Image(systemName: "pencil").font(.system(size: 11, weight: .bold)) }
+                        .buttonStyle(.quiet).help(tr("修改")).accessibilityLabel(tr("修改"))
+                    Button {
+                        if draft.id == rule.id { draft = ForwardDraft() }
+                        server.forwards.removeAll { $0.id == rule.id }
+                    } label: {
+                        Image(systemName: "trash").font(.system(size: 11))
+                    }
+                    .buttonStyle(.quiet).help(tr("删除")).accessibilityLabel(tr("删除"))
+                    Toggle("", isOn: enabled(rule.id)).toggleStyle(JellyToggle()).accessibilityLabel(rule.source)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.ink.opacity(0.045)) }
+                .accessibilityElement(children: .contain).accessibilityIdentifier("editor.forward.\(rule.listenPort)")
+            }
+            ForwardForm(draft: $draft, addTitle: tr("添加")) {
+                draft.put(into: &server.forwards)
+                draft = ForwardDraft()
+            } cancel: {
+                draft = ForwardDraft()
+            }
+            .id(draft.id)
+            .padding(14)
+            .background { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.well) }
+        }
+        .animation(Motion.layout, value: server.forwards)
+    }
+
+    private func enabled(_ id: UUID) -> Binding<Bool> {
+        Binding(
+            get: { server.forwards.first { $0.id == id }?.enabled ?? false },
+            set: { value in if let index = server.forwards.firstIndex(where: { $0.id == id }) { server.forwards[index].enabled = value } })
     }
 
     private var divider: some View { Color.clear.frame(height: 6) }
@@ -100,7 +187,7 @@ struct ServerEditor: View {
         case .key:
             FormRow(label: tr("密钥文件")) {
                 HStack(spacing: 8) {
-                    TextField("~/.ssh/id_ed25519", text: $server.login.keyPath).insetField().accessibilityIdentifier("keyPath")
+                    TextField(tr("点右边选择，或填写路径"), text: $server.login.keyPath).insetField().accessibilityIdentifier("keyPath")
                     Button(tr("选择…")) { chooseKey() }.buttonStyle(.small)
                 }
             }
@@ -163,11 +250,21 @@ struct ServerEditor: View {
         server.address = server.address.trimmingCharacters(in: .whitespacesAndNewlines)
         server.user = server.user.trimmingCharacters(in: .whitespacesAndNewlines)
         server.route.host = server.route.host.trimmingCharacters(in: .whitespacesAndNewlines)
+        server.login.keyPath = server.login.keyPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 填好了规则却忘了按“添加”的，也一起存下。
+        if !draft.isBlank {
+            draft.put(into: &server.forwards)
+            draft = ForwardDraft()
+        }
         guard server.problems.isEmpty else {
             showsProblems = true
             return
         }
+        let old = workspace.library.server(server.id)?.forwards ?? []
         workspace.library.save(server)
+        // 正连着的话，改过的转发马上生效。
+        let forwards = workspace.session(server.id).forwards
+        Task { await forwards.apply(replacing: old) }
         workspace.selection = server.id
         ui.editing = nil
     }

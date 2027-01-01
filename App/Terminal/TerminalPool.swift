@@ -6,6 +6,10 @@ import SwiftUI
 /// 保管每一页终端的视图。切换服务器或页签时视图不销毁，画面和回滚都在。
 @MainActor @Observable
 final class TerminalPool {
+    /// 右键复制过几次，界面据此提示一声。
+    private(set) var copies = 0
+    /// 选中文字后按右键是不是直接复制。
+    @ObservationIgnored var rightClickCopies: () -> Bool = { true }
     @ObservationIgnored private var entries: [UUID: Entry] = [:]
 
     private final class Entry {
@@ -23,7 +27,9 @@ final class TerminalPool {
         if let existing = entries[tab.id] {
             entry = existing
         } else {
-            let view = LocalProcessTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 480))
+            let view = TerminalPane(frame: NSRect(x: 0, y: 0, width: 800, height: 480))
+            view.rightClickCopies = { [weak self] in self?.rightClickCopies() ?? false }
+            view.onCopy = { [weak self] in self?.copies += 1 }
             view.setAccessibilityElement(true)
             view.setAccessibilityRole(.textArea)
             view.setAccessibilityIdentifier("terminal")
@@ -53,6 +59,38 @@ final class TerminalPool {
             entry.view.removeFromSuperview()
             entries[id] = nil
         }
+    }
+}
+
+/// 带右键操作的终端。选中了文字就直接复制；没选中、或者关掉了这个选项，就弹出菜单。
+/// 程序自己接管了鼠标时（比如开了鼠标支持的 vim），没选中文字的右键仍然交给它。
+private final class TerminalPane: LocalProcessTerminalView {
+    var rightClickCopies: () -> Bool = { false }
+    var onCopy: () -> Void = {}
+    private var isCopying = false
+
+    override func rightMouseDown(with event: NSEvent) {
+        if rightClickCopies(), let text = getSelection(), !text.isEmpty {
+            isCopying = true
+            copy(self)
+            // 取消选中：看得出已经复制了，再按一次右键就是菜单，可以粘贴。
+            selectNone()
+            onCopy()
+            return
+        }
+        // 菜单每次现做，换了语言也跟着换。
+        let menu = NSMenu()
+        for (title, action) in [
+            (tr("复制"), #selector(copy(_:))), (tr("粘贴"), #selector(paste(_:))), (tr("全选"), #selector(selectAll(_:))),
+        ] {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        self.menu = menu
+        super.rightMouseDown(with: event)
+    }
+
+    override func rightMouseUp(with event: NSEvent) {
+        if isCopying { isCopying = false } else { super.rightMouseUp(with: event) }
     }
 }
 

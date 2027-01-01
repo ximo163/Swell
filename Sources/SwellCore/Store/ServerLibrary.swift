@@ -23,7 +23,26 @@ public struct ConfigStorage: Sendable {
     #endif
 }
 
-/// 已保存的服务器。每次修改立即写盘。
+/// 侧栏里的一行。`depth` 是嵌套了几层。
+public enum OutlineRow: Identifiable, Equatable, Sendable {
+    case folder(Folder, depth: Int)
+    case server(Server, depth: Int)
+
+    public var id: UUID {
+        switch self {
+        case .folder(let folder, _): folder.id
+        case .server(let server, _): server.id
+        }
+    }
+
+    public var depth: Int {
+        switch self {
+        case .folder(_, let depth), .server(_, let depth): depth
+        }
+    }
+}
+
+/// 已保存的服务器和文件夹，以及选项。每次修改立即写盘。
 @MainActor @Observable
 public final class ServerLibrary {
     public enum State: Equatable, Sendable {
@@ -35,8 +54,9 @@ public final class ServerLibrary {
 
     public private(set) var state: State = .loading
     public private(set) var servers: [Server] = []
+    public private(set) var folders: [Folder] = []
     public private(set) var fontSize: Double = 13
-    public private(set) var terminalFollowsSystem = false
+    public private(set) var preferences = Preferences()
     /// 最近一次写盘失败的原因。
     public var saveProblem: String?
 
@@ -52,8 +72,9 @@ public final class ServerLibrary {
         switch result {
         case .success(let config):
             servers = config.servers
+            folders = config.folders ?? []
             fontSize = config.fontSize
-            terminalFollowsSystem = config.terminalFollowsSystem ?? false
+            preferences = config.preferences ?? Preferences()
             state = .ready
         case .failure(let error):
             state = .locked(error.localizedDescription)
@@ -87,10 +108,26 @@ public final class ServerLibrary {
         persist()
     }
 
+    /// 在同一个文件夹里上移或下移。
     public func move(_ id: UUID, by offset: Int) {
-        guard let index = servers.firstIndex(where: { $0.id == id }), servers.indices.contains(index + offset) else { return }
-        servers.swapAt(index, index + offset)
+        if let server = server(id) {
+            let siblings = self.servers(in: home(of: server)).map(\.id)
+            guard let other = Self.neighbour(of: id, by: offset, in: siblings), let from = servers.firstIndex(where: { $0.id == id }),
+                let to = servers.firstIndex(where: { $0.id == other })
+            else { return }
+            servers.swapAt(from, to)
+        } else if let folder = folder(id) {
+            guard let other = Self.neighbour(of: id, by: offset, in: folders(in: home(of: folder)).map(\.id)),
+                let from = folders.firstIndex(where: { $0.id == id }), let to = folders.firstIndex(where: { $0.id == other })
+            else { return }
+            folders.swapAt(from, to)
+        }
         persist()
+    }
+
+    private static func neighbour(of id: UUID, by offset: Int, in list: [UUID]) -> UUID? {
+        guard let index = list.firstIndex(of: id), list.indices.contains(index + offset) else { return nil }
+        return list[index + offset]
     }
 
     /// 哪些服务器把它当跳板机。
@@ -98,13 +135,96 @@ public final class ServerLibrary {
         servers.filter { $0.route.kind == .jump && $0.route.jumpID == id }
     }
 
+    // MARK: 文件夹
+
+    public func folder(_ id: UUID?) -> Folder? { folders.first { $0.id == id } }
+
+    /// 所在的文件夹；那个文件夹已经不在了，就算在最外层。
+    private func home(of server: Server) -> UUID? { folder(server.folderID)?.id }
+    private func home(of folder: Folder) -> UUID? { self.folder(folder.parentID)?.id }
+
+    public func servers(in folder: UUID?) -> [Server] { servers.filter { home(of: $0) == folder } }
+    public func folders(in parent: UUID?) -> [Folder] { folders.filter { home(of: $0) == parent } }
+
+    /// 里面（包括子文件夹里）的全部服务器。
+    public func allServers(in folder: UUID) -> [Server] {
+        servers(in: folder) + folders(in: folder).flatMap { allServers(in: $0.id) }
+    }
+
+    /// 从最外层到它自己的名字，写成“公司 / 生产”。
+    public func path(of id: UUID?) -> String {
+        var names: [String] = []
+        var next = folder(id)
+        while let current = next {
+            names.insert(current.name, at: 0)
+            next = folder(current.parentID)
+        }
+        return names.joined(separator: " / ")
+    }
+
+    /// 侧栏从上到下的每一行：文件夹在前，收起来的不列出里面的。
+    public var outline: [OutlineRow] { rows(in: nil, depth: 0) }
+
+    private func rows(in parent: UUID?, depth: Int) -> [OutlineRow] {
+        folders(in: parent).flatMap { folder in
+            [.folder(folder, depth: depth)] + (folder.isCollapsed == true ? [] : rows(in: folder.id, depth: depth + 1))
+        } + servers(in: parent).map { .server($0, depth: depth) }
+    }
+
+    /// 名字、地址、用户名或所在文件夹里有这些字的服务器。几个词用空格隔开，都要有。
+    public func search(_ text: String) -> [Server] {
+        let words = text.split(whereSeparator: \.isWhitespace)
+        return servers.filter { server in
+            let haystack = [server.name, server.address, server.user, path(of: server.folderID)].joined(separator: "\n")
+            return words.allSatisfy { haystack.localizedCaseInsensitiveContains($0) }
+        }
+    }
+
+    /// 能不能把文件夹放进 `parent`：不能放进自己或自己里面。
+    public func canMove(_ folder: UUID, into parent: UUID?) -> Bool {
+        var next = self.folder(parent)
+        while let current = next {
+            if current.id == folder { return false }
+            next = self.folder(current.parentID)
+        }
+        return true
+    }
+
+    public func save(_ folder: Folder) {
+        guard canMove(folder.id, into: folder.parentID) else { return }
+        if let index = folders.firstIndex(where: { $0.id == folder.id }) { folders[index] = folder } else { folders.append(folder) }
+        persist()
+    }
+
+    /// 只拆掉文件夹，里面的东西移到上一层。
+    public func removeFolder(_ id: UUID) {
+        guard let folder = folder(id) else { return }
+        for index in servers.indices where servers[index].folderID == id { servers[index].folderID = folder.parentID }
+        for index in folders.indices where folders[index].parentID == id { folders[index].parentID = folder.parentID }
+        folders.removeAll { $0.id == id }
+        persist()
+    }
+
+    /// 把服务器或文件夹放进另一个文件夹；nil 是最外层。
+    public func move(_ id: UUID, into folder: UUID?) {
+        if var server = server(id) {
+            server.folderID = folder
+            save(server)
+        } else if var moved = self.folder(id) {
+            moved.parentID = folder
+            save(moved)
+        }
+    }
+
+    // MARK: 选项
+
     public func setFontSize(_ size: Double) {
         fontSize = min(max(size, 9), 28)
         persist()
     }
 
-    public func setTerminalFollowsSystem(_ value: Bool) {
-        terminalFollowsSystem = value
+    public func setPreferences(_ change: (inout Preferences) -> Void) {
+        change(&preferences)
         persist()
     }
 
@@ -112,8 +232,9 @@ public final class ServerLibrary {
         guard state == .ready else { return }
         var config = SwellConfig()
         config.servers = servers
+        config.folders = folders
         config.fontSize = fontSize
-        config.terminalFollowsSystem = terminalFollowsSystem
+        config.preferences = preferences
         do {
             try storage.save(config)
             saveProblem = nil

@@ -10,6 +10,7 @@ dir=$(mktemp -d /tmp/swell-fixture.XXXXXX)
 port=2222
 proxy_port=2223
 locked_port=2224
+slow_port=2225
 user=swelltest
 password="Tide-$RANDOM-$RANDOM"
 
@@ -52,8 +53,10 @@ sed -e "s/^Port .*/Port $locked_port/" -e 's/^AllowTcpForwarding .*/AllowTcpForw
 sudo /usr/sbin/sshd -f "$dir/locked_config" -E "$dir/sshd.log" >&2
 
 nohup python3 proxy.py "$proxy_port" > "$dir/proxy.log" 2>&1 &
+# 一来一回 0.3 秒的线路，用来量慢网络下翻目录要多久。
+nohup python3 slowlink.py "$slow_port" "$port" 0.15 > "$dir/slow.log" 2>&1 &
 
-for p in $port $locked_port $proxy_port; do
+for p in $port $locked_port $proxy_port $slow_port; do
   for _ in $(seq 50); do nc -z 127.0.0.1 "$p" 2>/dev/null && break; sleep 0.2; done
   nc -z 127.0.0.1 "$p" || { echo "端口 $p 没有起来" >&2; sudo cat "$dir/sshd.log" "$dir/proxy.log" >&2; exit 1; }
 done
@@ -65,6 +68,7 @@ cat <<EOF
 SWELL_TEST_PORT=$port
 SWELL_TEST_LOCKED_PORT=$locked_port
 SWELL_TEST_PROXY_PORT=$proxy_port
+SWELL_TEST_SLOW_PORT=$slow_port
 SWELL_TEST_USER=$user
 SWELL_TEST_PASSWORD=$password
 SWELL_TEST_KEY=$dir/key

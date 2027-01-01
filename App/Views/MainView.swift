@@ -9,7 +9,7 @@ struct MainView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Rail().frame(width: Rail.width)
+            Rail().frame(width: Rail.width(isWide: workspace.library.isSidebarWide))
             content.frame(maxWidth: .infinity, maxHeight: .infinity).padding([.trailing, .bottom], 12)
         }
         .background { Atmosphere(water: water) }
@@ -19,6 +19,7 @@ struct MainView: View {
         .tint(water.colors.base)
         .foregroundStyle(Palette.ink)
         .font(Typeface.body())
+        .onChange(of: workspace.library.preferences.look, initial: true) { _, look in NSApp.appearance = look.appearance }
     }
 
     @ViewBuilder private var content: some View {
@@ -48,6 +49,8 @@ struct MainView: View {
             CardOverlay(width: 400) { files.resolveOverwrite(.cancel) } content: { OverwriteCard(request: request, files: files) }
         } else if let confirmation = ui.confirmation {
             CardOverlay(width: 400) { ui.confirmation = nil } content: { ConfirmCard(confirmation: confirmation) }
+        } else if let naming = ui.naming {
+            CardOverlay(width: 400) { ui.naming = nil } content: { FolderCard(naming: naming) }
         } else if let server = ui.editing {
             CardOverlay(width: 520) { ui.editing = nil } content: { ServerEditor(server: server) }
                 .id(server.id)

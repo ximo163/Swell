@@ -12,14 +12,18 @@ struct SessionView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var isDropping = false
     @State private var attempts = 0
+    @State private var showsCopied = false
+    @State private var noticed = 0
 
     var body: some View {
         VStack(spacing: 0) {
-            SessionBar(server: server, session: session)
+            // 悬停的地址要盖在终端上面。
+            SessionBar(server: server, session: session).zIndex(1)
             terminal
                 .overlay(alignment: .topTrailing) { panel }
                 .overlay(alignment: .bottom) { if session.phase != .connected { offlineBanner } }
                 .overlay { if isDropping { dropHint } }
+                .overlay(alignment: .bottom) { if showsCopied { copiedNote } }
                 .animation(Motion.layout, value: ui.panel)
                 .animation(Motion.bubbleY, value: session.phase)
         }
@@ -27,13 +31,33 @@ struct SessionView: View {
         .onChange(of: isDropping) { if isDropping, session.phase == .connected { ui.panel = .files } }
         .onChange(of: session.terminals) { prune() }
         .onDisappear { prune() }
+        .task(id: pool.copies) {
+            guard pool.copies != noticed else { return }
+            noticed = pool.copies
+            withAnimation(Motion.bubbleX) { showsCopied = true }
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.settle) { showsCopied = false }
+        }
+        .onAppear { noticed = pool.copies }
+    }
+
+    private var copiedNote: some View {
+        Label(tr("已复制"), systemImage: "checkmark").font(Typeface.title(13)).foregroundStyle(server.water.colors.on)
+            .padding(.horizontal, 16).frame(height: 34)
+            .background { Capsule().fill(server.water.colors.base).shadow(color: .black.opacity(0.3), radius: 10, y: 4) }
+            .padding(.bottom, 18)
+            .transition(.scale(scale: 0.5).combined(with: .opacity))
+            .allowsHitTesting(false).accessibilityIdentifier("terminal.copied")
     }
 
     private func prune() { pool.keep(Set(workspace.sessions.values.flatMap { $0.terminals.map(\.id) })) }
 
     private var terminal: some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        let theme = TerminalTheme.make(server.water, isDark: !workspace.library.terminalFollowsSystem || scheme == .dark)
+        let options = workspace.library.preferences
+        let isDark = options.terminalLook == .app ? scheme == .dark : options.terminalLook == .dark
+        let theme = TerminalScheme.theme(isDark ? options.darkScheme : options.lightScheme, isDark: isDark, water: server.water)
         return ZStack {
             Color(nsColor: Palette.hex(theme.background))
             if let tab = session.terminals.first(where: { $0.id == session.activeTerminal }) {
@@ -46,7 +70,7 @@ struct SessionView: View {
             }
         }
         .clipShape(shape)
-        .overlay { shape.strokeBorder(.white.opacity(0.07)) }
+        .overlay { shape.strokeBorder(isDark ? .white.opacity(0.07) : Palette.hairline) }
         .background { shape.fill(.black).shadow(color: .black.opacity(0.22), radius: 14, y: 6) }
     }
 
@@ -72,11 +96,15 @@ struct SessionView: View {
                     }
                 }
             }
+            .background { if hidesOnOutsideClick(panel) { OutsideClick { ui.panel = nil } } }
             .padding(10)
             .onExitCommand { ui.panel = nil }
             .id(panel)
         }
     }
+
+    /// 文件面板不自动收起：要一边看终端一边传文件。
+    private func hidesOnOutsideClick(_ panel: UIState.Panel) -> Bool { panel != .files && workspace.library.preferences.autoHidesPanels }
 
     // MARK: 断线
 
@@ -161,16 +189,27 @@ private struct SessionBar: View {
     let server: Server
     let session: Session
     @Environment(UIState.self) private var ui
+    @Environment(Workspace.self) private var workspace
+    @State private var isOverTitle = false
+
+    private var options: Preferences { workspace.library.preferences }
 
     var body: some View {
         HStack(spacing: 8) {
             Text(server.title).font(Typeface.title(20, .heavy)).lineLimit(1)
-            Text(server.subtitle).font(Typeface.code(11.5)).foregroundStyle(Palette.inkSoft).lineLimit(1).truncationMode(.middle)
-                .layoutPriority(-1).padding(.trailing, 6)
-            tabs
+                .contentShape(Rectangle()).onHover { isOverTitle = $0 }
+                .overlay(alignment: .bottomLeading) { if isOverTitle, options.hoversAddress { addressTip } }
+                .accessibilityIdentifier("bar.title")
+            if options.showsAddress {
+                Text(server.subtitle).font(Typeface.code(11.5)).foregroundStyle(Palette.inkSoft).lineLimit(1).truncationMode(.middle)
+                    .layoutPriority(-1).accessibilityIdentifier("bar.address")
+            }
+            tabs.padding(.leading, 6)
             Spacer(minLength: 8)
             HealthReadout(monitor: session.health, isOn: ui.panel == .health) { ui.toggle(.health) }
+                .background { OutsideClick.Spared() }
             ForwardsReadout(forwards: session.forwards, isOn: ui.panel == .forwards) { ui.toggle(.forwards) }
+                .background { OutsideClick.Spared() }
             Button { ui.toggle(.files) } label: {
                 HStack(spacing: 6) {
                     if let progress { ProgressRing(fraction: progress) } else { Image(systemName: "folder.fill") }
@@ -182,6 +221,15 @@ private struct SessionBar: View {
         .padding(.leading, 6).padding(.trailing, 4)
         .frame(height: 60)
         .disabled(session.phase != .connected)
+    }
+
+    private var addressTip: some View {
+        Text(server.subtitle).font(Typeface.code(12)).fixedSize()
+            .padding(.horizontal, 12).frame(height: 30)
+            .background { Capsule().fill(Palette.card).shadow(color: .black.opacity(0.28), radius: 10, y: 4) }
+            .offset(y: 36)
+            .allowsHitTesting(false).accessibilityIdentifier("bar.addressTip")
+            .transition(.opacity.animation(.easeOut(duration: 0.12)))
     }
 
     /// 面板关着时，也能从按钮上看到传输进度。
@@ -210,7 +258,7 @@ private struct SessionBar: View {
     }
 }
 
-/// 平时只有一个水滴和延迟；哪项吃紧就改说哪项。
+/// CPU、内存、磁盘一直都在，哪项吃紧哪项变色。地方够就写名字和延迟，不够就换成图标。
 private struct HealthReadout: View {
     let monitor: HealthMonitor
     let isOn: Bool
@@ -219,33 +267,58 @@ private struct HealthReadout: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                switch monitor.state {
-                case .live:
-                    let level = monitor.sample?.level ?? .calm
-                    Image(systemName: level.symbol)
-                        .foregroundStyle(isOn ? water.colors.on : Palette.level(level))
-                        .nudge(level, amount: 0.4)
-                    Text(text).font(Typeface.figure(13, .bold)).contentTransition(.numericText())
-                case .waiting:
-                    Image(systemName: "drop")
-                case .off, .unavailable:
+            switch monitor.state {
+            case .live:
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "drop").foregroundStyle(isOn ? water.colors.on : Palette.calm)
+                            figure(Format.latency(monitor.sample?.latency))
+                        }
+                        readings(named: true)
+                    }
+                    readings(named: true)
+                    readings(named: false)
+                }
+            case .waiting:
+                Image(systemName: "drop")
+            case .off, .unavailable:
+                HStack(spacing: 6) {
                     Image(systemName: "drop")
                     Text(tr("无数据"))
                 }
             }
-            .animation(Motion.settle, value: text)
         }
         .buttonStyle(.toggle(isOn))
         .help(tr("健康状态"))
-        .accessibilityLabel("\(tr("健康状态")) \(text)")
+        .accessibilityLabel(([tr("健康状态")] + HealthMetric.allCases.map { "\($0.title) \(value($0))" }).joined(separator: " "))
         .accessibilityIdentifier("bar.health")
     }
 
-    private var text: String {
-        guard let sample = monitor.sample else { return "" }
-        guard let concern = sample.concern else { return Format.latency(sample.latency) }
-        return "\(concern.title) \(Format.percent(sample.value(of: concern)))"
+    private func value(_ metric: HealthMetric) -> String { Format.percent(monitor.sample?.value(of: metric)) }
+
+    private func figure(_ text: String) -> some View {
+        Text(text).font(Typeface.figure(13, .bold)).contentTransition(.numericText()).animation(Motion.settle, value: text)
+    }
+
+    private func readings(named: Bool) -> some View {
+        HStack(spacing: named ? 12 : 8) {
+            ForEach(HealthMetric.allCases, id: \.self) { metric in
+                let level = monitor.sample?.level(of: metric) ?? .calm
+                HStack(spacing: 4) {
+                    if named {
+                        Text(metric.title).font(Typeface.body(11.5, .medium)).opacity(0.72)
+                    } else {
+                        Image(systemName: metric.symbol).font(.system(size: 11, weight: .semibold))
+                    }
+                    figure(value(metric))
+                    // 颜色之外再加个形状，色弱时也看得出。
+                    if level > .calm { Image(systemName: "exclamationmark.circle.fill").font(.system(size: 10)) }
+                }
+                .foregroundStyle(level == .calm || isOn ? AnyShapeStyle(ForegroundStyle()) : AnyShapeStyle(Palette.level(level)))
+                .nudge(level, amount: 0.3)
+            }
+        }
     }
 }
 

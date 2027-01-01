@@ -14,6 +14,8 @@ struct FilesPanel: View {
     private enum Naming: Equatable { case folder, rename(RemoteEntry) }
 
     private var downloads: URL { FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0] }
+    /// 点了文件夹马上写上它的名字，不等内容回来。
+    private var heading: String { files.destination ?? files.path }
     private var selected: [RemoteEntry] { files.entries.filter { selection.contains($0.id) } }
 
     var body: some View {
@@ -34,12 +36,12 @@ struct FilesPanel: View {
 
     private var header: some View {
         VStack(spacing: 10) {
-            PanelHeader(title: files.path.isEmpty ? tr("文件") : RemotePath.name(files.path)) {
+            PanelHeader(title: heading.isEmpty ? tr("文件") : RemotePath.name(heading)) {
                 if files.isLoading { ProgressView().controlSize(.small).padding(.trailing, 6) }
                 Button { Task { await files.refresh() } } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.quiet).help(tr("刷新")).accessibilityLabel(tr("刷新"))
                 Menu {
-                    Button(tr("新建文件夹")) { begin(.folder, "") }
+                    Button(tr("新建文件夹")) { begin(.folder, "") }.disabled(files.destination != nil)
                     Toggle(tr("显示隐藏文件"), isOn: Binding(get: { files.showsHidden }, set: { files.showsHidden = $0 }))
                 } label: {
                     Image(systemName: "ellipsis")
@@ -51,7 +53,7 @@ struct FilesPanel: View {
                 Button { Task { await files.goUp() } } label: { Image(systemName: "chevron.up").font(.system(size: 11, weight: .bold)) }
                     .buttonStyle(.quiet).disabled(files.path == "/" || files.path.isEmpty).help(tr("上一级"))
                     .accessibilityLabel(tr("上一级")).accessibilityIdentifier("files.up")
-                PathField(path: files.path) { target in Task { await files.open(target) } }
+                PathField(path: heading) { target in Task { await files.open(target) } }
             }
             .padding(.leading, 12).padding(.trailing, 18).padding(.bottom, 8)
         }
@@ -101,10 +103,15 @@ struct FilesPanel: View {
     private var list: some View {
         FileTable(
             entries: files.entries, language: Localization.shared.language, water: water, selection: $selection, open: open, download: { files.download($0, to: downloads) },
-            fulfil: { try await files.download($0, exactlyTo: $1) }, menu: menu
+            fulfil: { try await files.download($0, exactlyTo: $1) }, peek: { files.prefetch($0) }, menu: menu
         )
+        .opacity(files.destination == nil ? 1 : 0.3)
+        .allowsHitTesting(files.destination == nil)
+        .animation(Motion.settle, value: files.destination == nil)
         .overlay {
-            if files.entries.isEmpty, !files.isLoading, !files.path.isEmpty {
+            if files.destination != nil {
+                ProgressView().controlSize(.regular)
+            } else if files.entries.isEmpty, !files.isLoading, !files.path.isEmpty {
                 Text(tr("空文件夹，把文件拖进来就能上传")).font(Typeface.body(12)).foregroundStyle(Palette.inkFaint)
                     .allowsHitTesting(false)
             }
@@ -113,8 +120,9 @@ struct FilesPanel: View {
 
     /// 双击文件夹是进入，双击文件是下载。
     private func open(_ chosen: [RemoteEntry]) {
-        if chosen.count == 1, chosen[0].isDirectory {
-            Task { await files.open(chosen[0].path) }
+        // 刚列出来的链接可能还没查清指向什么，先当文件夹试。
+        if chosen.count == 1, chosen[0].isDirectory || chosen[0].attributes.isSymlink && files.isLoading {
+            Task { await files.open(chosen[0]) }
         } else {
             files.download(chosen, to: downloads)
         }
@@ -158,7 +166,7 @@ struct FilesPanel: View {
     private var actions: some View {
         HStack(spacing: 10) {
             Button { chooseFiles() } label: { Label(tr("上传"), systemImage: "arrow.up") }
-                .buttonStyle(.secondary).disabled(files.path.isEmpty).accessibilityIdentifier("files.upload")
+                .buttonStyle(.secondary).disabled(files.path.isEmpty || files.destination != nil).accessibilityIdentifier("files.upload")
             Button { files.download(selected, to: downloads) } label: { Label(tr("下载"), systemImage: "arrow.down") }
                 .buttonStyle(JellyButton(tier: selection.isEmpty ? .secondary : .primary)).disabled(selection.isEmpty).accessibilityIdentifier("files.download")
             Spacer()

@@ -75,6 +75,14 @@ public final class Forwarder {
         }
     }
 
+    /// 规则改过并存好之后调用，`old` 是改之前的：去掉、关掉、改了端口的先关，新的再开，没动的不碰。
+    public func apply(replacing old: [Forward]) async {
+        func same(_ a: Forward, _ b: Forward) -> Bool { a.enabled == b.enabled && a.sshArguments == b.sshArguments }
+        let new = rules
+        for rule in old where rule.enabled && !new.contains(where: { $0.id == rule.id && same($0, rule) }) { await close(rule) }
+        for rule in new where rule.enabled && !old.contains(where: { $0.id == rule.id && same($0, rule) }) { await open(rule) }
+    }
+
     /// 用户按了重试。
     public func retry(_ rule: Forward) async {
         guard state(rule.id).isOn else { return await open(rule) }

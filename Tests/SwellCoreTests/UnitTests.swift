@@ -107,7 +107,8 @@ final class TintTests: XCTestCase {
         let config = try JSONDecoder().decode(SwellConfig.self, from: Data(old.utf8))
         XCTAssertNil(config.servers[0].tint)
         XCTAssertEqual(config.servers[0].water, .moss, "没选颜色时按编号固定分一种")
-        XCTAssertNil(config.terminalFollowsSystem)
+        XCTAssertNil(config.folders)
+        XCTAssertNil(config.preferences)
     }
 }
 
@@ -392,5 +393,107 @@ final class ForwardDiagnosisTests: XCTestCase {
     func testForwardNoiseIsNotADisconnectReason() {
         XCTAssertTrue(SSHFailure.explain("channel 3: open failed: connect failed: Connection refused\n").isGeneric)
         XCTAssertTrue(SSHFailure.explain("bind [127.0.0.1]:22: Permission denied\n").isGeneric)
+    }
+}
+
+final class PreferencesTests: XCTestCase {
+    func testDefaults() {
+        let options = Preferences()
+        XCTAssertFalse(options.showsAddress)
+        XCTAssertTrue(options.hoversAddress && options.rightClickCopies && options.autoHidesPanels)
+        XCTAssertEqual(options.look, .system)
+        XCTAssertEqual(options.terminalLook, .app)
+    }
+
+    /// 缺的、看不懂的用默认值，不能让整份配置打不开。
+    func testUnknownValuesFallBack() throws {
+        let text = #"{"look":"sepia","showsAddress":true,"autoHidesPanels":false,"future":1}"#
+        let options = try JSONDecoder().decode(Preferences.self, from: Data(text.utf8))
+        XCTAssertEqual(options.look, .system)
+        XCTAssertTrue(options.showsAddress)
+        XCTAssertFalse(options.autoHidesPanels)
+        XCTAssertTrue(options.rightClickCopies)
+        XCTAssertEqual(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(options)), options)
+    }
+
+    func testDefaultKeyIsOneThatExists() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".ssh"), withIntermediateDirectories: true)
+        XCTAssertNil(Login.defaultKeyPath(home: home))
+        try Data().write(to: home.appendingPathComponent(".ssh/id_rsa"))
+        XCTAssertEqual(Login.defaultKeyPath(home: home), "~/.ssh/id_rsa")
+        try Data().write(to: home.appendingPathComponent(".ssh/id_ed25519"))
+        XCTAssertEqual(Login.defaultKeyPath(home: home), "~/.ssh/id_ed25519")
+    }
+}
+
+@MainActor
+final class FolderTests: XCTestCase {
+    private var library: ServerLibrary!
+    private let saved = Locked(SwellConfig())
+
+    override func setUp() async throws {
+        let saved = saved
+        library = ServerLibrary(storage: ConfigStorage(
+            load: { saved.with { $0 } }, save: { new in saved.with { $0 = new } }, setAside: { URL(fileURLWithPath: "/") }))
+        await library.load()
+    }
+
+    private func outline() -> [String] {
+        library.outline.map { row in
+            let name = switch row {
+            case .folder(let folder, _): "[\(folder.name)]"
+            case .server(let server, _): server.title
+            }
+            return String(repeating: "-", count: row.depth) + name
+        }
+    }
+
+    func testTree() async throws {
+        let company = Folder(name: "公司")
+        let production = Folder(name: "生产", parentID: company.id)
+        library.save(company)
+        library.save(production)
+        for (name, folder) in [("家里", nil), ("网关", company.id), ("数据库", production.id), ("缓存", production.id)] as [(String, UUID?)] {
+            library.save(Server(name: name, address: "\(name).example", folderID: folder))
+        }
+        XCTAssertEqual(outline(), ["[公司]", "-[生产]", "--数据库", "--缓存", "-网关", "家里"])
+        XCTAssertEqual(library.path(of: production.id), "公司 / 生产")
+        XCTAssertEqual(library.allServers(in: company.id).count, 3)
+
+        // 只在同一个文件夹里换位置。
+        let cache = try XCTUnwrap(library.servers.first { $0.name == "缓存" })
+        library.move(cache.id, by: -1)
+        XCTAssertEqual(outline(), ["[公司]", "-[生产]", "--缓存", "--数据库", "-网关", "家里"])
+        library.move(cache.id, by: -1)
+        XCTAssertEqual(outline()[2], "--缓存")
+
+        // 不能放进自己里面，否则整棵都看不见了。
+        XCTAssertFalse(library.canMove(company.id, into: production.id))
+        library.move(company.id, into: production.id)
+        XCTAssertEqual(outline().first, "[公司]")
+
+        XCTAssertEqual(library.search("生产 缓").map(\.name), ["缓存"])
+        XCTAssertEqual(library.search("网关.EXAMPLE").map(\.name), ["网关"])
+
+        var folded = try XCTUnwrap(library.folder(production.id))
+        folded.isCollapsed = true
+        library.save(folded)
+        XCTAssertEqual(outline(), ["[公司]", "-[生产]", "-网关", "家里"])
+
+        // 删文件夹不删服务器。
+        library.removeFolder(production.id)
+        XCTAssertEqual(outline(), ["[公司]", "-网关", "-缓存", "-数据库", "家里"])
+        library.move(cache.id, into: nil)
+
+        let again = ServerLibrary(storage: ConfigStorage(load: { [saved] in saved.with { $0 } }, save: { _ in }, setAside: { URL(fileURLWithPath: "/") }))
+        await again.load()
+        XCTAssertEqual(again.outline, library.outline, "存下来再读要一样")
+    }
+
+    /// 所在的文件夹不见了，服务器要回到最外层，不能跟着消失。
+    func testMissingFolder() {
+        library.save(Server(name: "a", address: "a", folderID: UUID()))
+        XCTAssertEqual(outline(), ["a"])
     }
 }

@@ -52,6 +52,46 @@ struct ConfirmCard: View {
     }
 }
 
+/// 给文件夹起名字：新建或者改名。
+struct FolderCard: View {
+    let naming: UIState.FolderNaming
+    @Environment(Workspace.self) private var workspace
+    @Environment(UIState.self) private var ui
+    @State private var name = ""
+    @FocusState private var isFocused: Bool
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        CardBody(title: naming.id == nil ? tr("新建文件夹") : tr("文件夹改名"), message: tr("把服务器按项目、环境分开放。可以一层套一层。")) {
+            TextField(tr("名字"), text: $name).insetField().focused($isFocused).onSubmit(save).accessibilityIdentifier("folder.name")
+                .onAppear {
+                    name = naming.name
+                    isFocused = true
+                }
+        } actions: {
+            Button(tr("取消")) { ui.naming = nil }.buttonStyle(.secondary).keyboardShortcut(.cancelAction)
+            Button(tr("好")) { save() }.buttonStyle(.primary).keyboardShortcut(.defaultAction).disabled(trimmed.isEmpty)
+                .accessibilityIdentifier("folder.save")
+        }
+    }
+
+    private func save() {
+        guard !trimmed.isEmpty, ui.naming != nil else { return }
+        ui.naming = nil
+        withAnimation(Motion.bubbleY) {
+            if var folder = workspace.library.folder(naming.id) {
+                folder.name = trimmed
+                workspace.library.save(folder)
+            } else {
+                let folder = SwellCore.Folder(name: trimmed, parentID: naming.parentID)
+                workspace.library.save(folder)
+                if let server = naming.server { workspace.library.move(server, into: folder.id) }
+            }
+        }
+    }
+}
+
 struct OverwriteCard: View {
     let request: OverwriteRequest
     let files: FileBrowser

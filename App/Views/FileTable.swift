@@ -22,6 +22,8 @@ struct FileTable: NSViewRepresentable {
     let download: ([RemoteEntry]) -> Void
     /// 拖到访达后，把内容写到它指定的位置。
     let fulfil: (RemoteEntry, URL) async throws -> Void
+    /// 鼠标停在上面，或者选中了它。
+    let peek: (RemoteEntry) -> Void
     let menu: ([RemoteEntry]) -> [FileMenuItem?]
 
     func makeCoordinator() -> FileTableCoordinator { FileTableCoordinator(self) }
@@ -112,7 +114,7 @@ final class FileTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
         let cell = tableView.makeView(withIdentifier: id, owner: nil) as? FileCell ?? FileCell()
         cell.identifier = id
         let entry = entries[row]
-        cell.show(entry, water) { [weak self] in self?.parent.download([entry]) }
+        cell.show(entry, water) { [weak self] in self?.parent.download([entry]) } onPeek: { [weak self] in self?.parent.peek(entry) }
         return cell
     }
 
@@ -126,7 +128,9 @@ final class FileTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard !isSyncing, let table else { return }
-        parent.selection = Set(picked(table.selectedRowIndexes).map(\.id))
+        let chosen = picked(table.selectedRowIndexes)
+        parent.selection = Set(chosen.map(\.id))
+        if chosen.count == 1 { parent.peek(chosen[0]) }
     }
 
     // MARK: 打开和菜单
@@ -232,6 +236,7 @@ private final class FileCell: NSTableCellView {
     private let date = NSTextField(labelWithString: "")
     private let button = NSButton()
     private var onDownload: () -> Void = {}
+    private var onPeek: () -> Void = {}
 
     init() {
         super.init(frame: .zero)
@@ -278,8 +283,9 @@ private final class FileCell: NSTableCellView {
 
     required init?(coder: NSCoder) { nil }
 
-    func show(_ entry: RemoteEntry, _ water: Tint, onDownload: @escaping () -> Void) {
+    func show(_ entry: RemoteEntry, _ water: Tint, onDownload: @escaping () -> Void, onPeek: @escaping () -> Void) {
         self.onDownload = onDownload
+        self.onPeek = onPeek
         let symbol = entry.isDirectory ? "folder.fill" : entry.attributes.isSymlink ? "arrow.up.forward.square" : "doc"
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         icon.contentTintColor = entry.isDirectory ? water.colors.inkNS : Palette.inkFaintNS
@@ -302,7 +308,17 @@ private final class FileCell: NSTableCellView {
         size.alphaValue = isHovering ? 0 : 1
     }
 
-    override func mouseEntered(with event: NSEvent) { setHovering(true) }
-    override func mouseExited(with event: NSEvent) { setHovering(false) }
+    override func mouseEntered(with event: NSEvent) {
+        setHovering(true)
+        // 停一下才算，扫过去的不算。
+        perform(#selector(peek), with: nil, afterDelay: 0.12)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        setHovering(false)
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(peek), object: nil)
+    }
+
+    @objc private func peek() { onPeek() }
     @objc private func download() { onDownload() }
 }

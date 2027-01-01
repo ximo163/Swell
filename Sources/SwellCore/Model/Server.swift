@@ -15,10 +15,12 @@ public struct Server: Codable, Identifiable, Hashable, Sendable {
     public var forwards: [Forward]
     /// 没选过颜色时为 nil，见 `water`。
     public var tint: Tint?
+    /// 放在哪个文件夹里；nil 是最外层。
+    public var folderID: UUID?
 
     public init(
         id: UUID = UUID(), name: String = "", address: String = "", port: Int? = nil, user: String = "",
-        login: Login = Login(), route: Route = Route(), forwards: [Forward] = [], tint: Tint? = nil
+        login: Login = Login(), route: Route = Route(), forwards: [Forward] = [], tint: Tint? = nil, folderID: UUID? = nil
     ) {
         self.id = id
         self.name = name
@@ -29,6 +31,7 @@ public struct Server: Codable, Identifiable, Hashable, Sendable {
         self.route = route
         self.forwards = forwards
         self.tint = tint
+        self.folderID = folderID
     }
 
     public var title: String { name.isEmpty ? address : name }
@@ -37,6 +40,21 @@ public struct Server: Codable, Identifiable, Hashable, Sendable {
         var text = user.isEmpty ? address : "\(user)@\(address)"
         if let port, port != 22 { text += ":\(port)" }
         return text
+    }
+}
+
+/// 侧栏里的文件夹，可以一层套一层。
+public struct Folder: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var name: String
+    /// 上一层；nil 是最外层。
+    public var parentID: UUID?
+    public var isCollapsed: Bool?
+
+    public init(id: UUID = UUID(), name: String, parentID: UUID? = nil) {
+        self.id = id
+        self.name = name
+        self.parentID = parentID
     }
 }
 
@@ -58,6 +76,13 @@ public struct Login: Codable, Hashable, Sendable {
         self.password = password
         self.keyPath = keyPath
         self.passphrase = passphrase
+    }
+
+    /// `~/.ssh` 里现成的密钥，按 ssh 常用的几个名字找；一个都没有时为 nil。
+    public static func defaultKeyPath(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String? {
+        ["id_ed25519", "id_ecdsa", "id_rsa", "id_ed25519_sk", "id_ecdsa_sk"]
+            .first { FileManager.default.fileExists(atPath: home.appendingPathComponent(".ssh/\($0)").path) }
+            .map { "~/.ssh/\($0)" }
     }
 }
 
@@ -108,10 +133,12 @@ public struct Forward: Codable, Identifiable, Hashable, Sendable {
     public var targetPort: Int
     /// 打开着的规则在连接成功后自动生效。
     public var enabled: Bool
+    /// 用户写的备注。
+    public var note: String?
 
     public init(
         id: UUID = UUID(), kind: Kind = .local, listenPort: Int, targetHost: String = "127.0.0.1", targetPort: Int = 0,
-        enabled: Bool = true
+        enabled: Bool = true, note: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -119,6 +146,7 @@ public struct Forward: Codable, Identifiable, Hashable, Sendable {
         self.targetHost = targetHost
         self.targetPort = targetPort
         self.enabled = enabled
+        self.note = note
     }
 }
 

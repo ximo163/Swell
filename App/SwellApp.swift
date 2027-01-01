@@ -40,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/swell-helper").path
         workspace = Workspace(storage: ConfigStorage(vault: vault), helperPath: helper)
         super.init()
+        let library = workspace.library
+        terminals.rightClickCopies = { library.preferences.rightClickCopies }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -82,6 +84,8 @@ struct Menus: Commands {
         CommandGroup(replacing: .newItem) {
             Button(tr("新建服务器")) { ui.newServer(in: workspace) }
                 .keyboardShortcut("n").disabled(workspace.library.state != .ready)
+            Button(tr("新建文件夹…")) { ui.naming = .init() }
+                .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(workspace.library.state != .ready)
             Button(tr("新终端")) { session?.newTerminal() }
                 .keyboardShortcut("t").disabled(session == nil)
         }
@@ -109,59 +113,6 @@ struct Menus: Commands {
             Button(tr("缩小文字")) { workspace.library.setFontSize(workspace.library.fontSize - 1) }.keyboardShortcut("-")
             Button(tr("默认大小")) { workspace.library.setFontSize(13) }.keyboardShortcut("0")
             Divider()
-        }
-    }
-}
-
-struct SettingsView: View {
-    @Environment(Workspace.self) private var workspace
-    @State private var choice = SettingsView.storedLanguage
-
-    private static let key = "AppleLanguages"
-
-    /// 用户为这个 App 单独选过的语言；没选过时为 nil，跟随系统。
-    private static var storedLanguage: Language? {
-        let own = Bundle.main.bundleIdentifier.flatMap { UserDefaults.standard.persistentDomain(forName: $0) }
-        return (own?[key] as? [String]).map(Language.preferred)
-    }
-
-    var body: some View {
-        Form {
-            Picker(tr("语言"), selection: $choice) {
-                Text(tr("跟随系统")).tag(Language?.none)
-                ForEach(Language.allCases) { Text($0.ownName).tag(Language?.some($0)) }
-            }
-            .accessibilityIdentifier("language")
-            Stepper(
-                tr("终端字号：{0}", Int(workspace.library.fontSize)),
-                value: Binding(get: { workspace.library.fontSize }, set: { workspace.library.setFontSize($0) }), in: 9...28)
-            Picker(
-                tr("终端底色"),
-                selection: Binding(get: { workspace.library.terminalFollowsSystem }, set: { workspace.library.setTerminalFollowsSystem($0) })
-            ) {
-                Text(tr("始终深色")).tag(false)
-                Text(tr("跟随系统")).tag(true)
-            }
-            .accessibilityIdentifier("terminalLook")
-            LabeledContent(tr("配置")) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("~/.config/swell/config.vault").font(Typeface.code()).textSelection(.enabled)
-                    Text(tr("已加密。密钥在这台 Mac 的登录钥匙串里，拷到别的电脑打不开。"))
-                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .frame(width: 440)
-        .fixedSize(horizontal: false, vertical: true)
-        .onChange(of: choice) {
-            if let choice {
-                UserDefaults.standard.set([choice.rawValue], forKey: Self.key)
-                Localization.shared.language = choice
-            } else {
-                UserDefaults.standard.removeObject(forKey: Self.key)
-                Localization.shared.language = Language.preferred(Locale.preferredLanguages)
-            }
         }
     }
 }

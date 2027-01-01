@@ -9,6 +9,8 @@ final class ConnectionTests: XCTestCase {
         let port: Int
         /// 这个端口上的 sshd 不许转发。
         let lockedPort: Int
+        /// 连到同一个 sshd，但一来一回要 0.3 秒。
+        let slowPort: Int
         let user: String
         let password: String
         let key: String
@@ -20,13 +22,14 @@ final class ConnectionTests: XCTestCase {
             guard let port = env["SWELL_TEST_PORT"].flatMap(Int.init), let user = env["SWELL_TEST_USER"],
                 let password = env["SWELL_TEST_PASSWORD"], let key = env["SWELL_TEST_KEY"], let helper = env["SWELL_HELPER"],
                 let proxyPort = env["SWELL_TEST_PROXY_PORT"].flatMap(Int.init),
-                let lockedPort = env["SWELL_TEST_LOCKED_PORT"].flatMap(Int.init)
+                let lockedPort = env["SWELL_TEST_LOCKED_PORT"].flatMap(Int.init),
+                let slowPort = env["SWELL_TEST_SLOW_PORT"].flatMap(Int.init)
             else {
                 if env["CI"] != nil { XCTFail("CI 上应当备好 ssh 环境") }
                 throw XCTSkip("没有 ssh 测试环境")
             }
             return Fixture(
-                port: port, lockedPort: lockedPort, user: user, password: password, key: key, helper: helper, proxyPort: proxyPort)
+                port: port, lockedPort: lockedPort, slowPort: slowPort, user: user, password: password, key: key, helper: helper, proxyPort: proxyPort)
         }
 
         func server(_ name: String, address: String = "127.0.0.1", method: Login.Method = .key) -> Server {
@@ -329,6 +332,30 @@ final class ConnectionTests: XCTestCase {
         XCTAssertEqual(session.forwards.good.map(\.id), [rule.id])
     }
 
+    /// 改规则后只动改过的那几条。备注不影响转发。
+    func testEditedRulesTakeEffect() async throws {
+        var server = fixture.server("edited")
+        server.forwards = [local(21041), local(21042)]
+        let session = try await connect(server)
+        for rule in server.forwards { _ = try await outcome(session, rule) }
+
+        let old = server.forwards
+        server.forwards[0].listenPort = 21043
+        server.forwards[0].note = "数据库"
+        server.forwards.remove(at: 1)
+        server.forwards.append(local(21044))
+        workspace.library.save(server)
+        await session.forwards.apply(replacing: old)
+        for rule in server.forwards {
+            let state = try await outcome(session, rule)
+            XCTAssertEqual(state, .on(nil))
+        }
+        for (port, isOpen) in [(21041, false), (21042, false), (21043, true), (21044, true)] {
+            let text = try await banner(port: port)
+            XCTAssertEqual(text.hasPrefix("SSH-2.0"), isOpen, "\(port)")
+        }
+    }
+
     func testTwoServersWantTheSamePort() async throws {
         var a = fixture.server("甲")
         var b = fixture.server("乙")
@@ -437,6 +464,7 @@ final class ConnectionTests: XCTestCase {
 
         // 重名时先问；两个都留。
         files.upload([local.appendingPathComponent("big.bin")])
+        try await wait("问要不要覆盖") { files.overwrite != nil }
         XCTAssertEqual(files.overwrite?.names, ["big.bin"])
         files.resolveOverwrite(.keepBoth)
         try await wait("第二份", seconds: 60) { files.transfers.active.isEmpty }
@@ -469,6 +497,67 @@ final class ConnectionTests: XCTestCase {
         await files.delete(folder)
         XCTAssertNil(files.problem)
         XCTAssertFalse(files.entries.contains { $0.name == name })
+    }
+
+    /// 慢线路上翻目录：一来一回 0.3 秒，里面有 300 个文件和 30 个链接。
+    /// 以前每一步都等上一步，链接一个一个问，这样的目录要三十多个来回。
+    func testBrowsingOverASlowLink() async throws {
+        var server = fixture.server("slow")
+        server.port = fixture.slowPort
+        let session = try await connect(server)
+        let files = session.files
+        let name = "swell-slow-\(UUID().uuidString.prefix(8))"
+        _ = try await remote(session, "mkdir -p \(name)/sub \(name)/other && cd \(name) && touch $(seq -f file%g 300) && for i in $(seq 30); do ln -s sub link$i; done")
+        await files.openIfNeeded()
+        await files.refresh()
+        let home = files.path
+        let folder = try XCTUnwrap(files.entries.first { $0.name == name })
+
+        func time(_ what: String, _ work: @escaping () async -> Void, until done: () -> Bool) async throws -> Double {
+            let start = Date()
+            let task = Task { await work() }
+            try await wait(what) { done() }
+            let spent = Date().timeIntervalSince(start)
+            await task.value
+            print("慢线路：\(what) \(Int(spent * 1000)) 毫秒，全部做完 \(Int(Date().timeIntervalSince(start) * 1000)) 毫秒")
+            return spent
+        }
+
+        // 打开一次、读一次，两个来回。
+        let first = try await time("第一次打开", { await files.open(folder) }) { files.path == folder.path && files.entries.count == 332 }
+        XCTAssertLessThan(first, 1.3)
+        XCTAssertEqual(files.entries.filter(\.isDirectory).count, 32, "链接要认出指向文件夹")
+
+        // 看过的马上就有。
+        let back = try await time("回上一级", { await files.goUp() }) { files.path == home }
+        XCTAssertLessThan(back, 0.2)
+        let again = try await time("再进去", { await files.open(folder) }) { files.path == folder.path && files.entries.count == 332 }
+        XCTAssertLessThan(again, 0.2)
+
+        // 鼠标停过的，已经提前取好了。
+        let sub = try XCTUnwrap(files.entries.first { $0.name == "sub" })
+        files.prefetch(sub)
+        try await Task.sleep(for: .seconds(1.5))
+        let ready = try await time("停过再打开", { await files.open(sub) }) { files.path == sub.path }
+        XCTAssertLessThan(ready, 0.2)
+
+        // 没看过的，点了马上写上它的名字。
+        await files.goUp()
+        let other = try XCTUnwrap(files.entries.first { $0.name == "other" })
+        let opening = Task { await files.open(other) }
+        try await wait("先写上名字") { files.destination == other.path }
+        await opening.value
+        XCTAssertNil(files.destination)
+        XCTAssertEqual(files.path, other.path)
+
+        // 改过之后不能还给旧的。
+        await files.makeFolder("fresh")
+        XCTAssertEqual(files.entries.map(\.name), ["fresh"])
+        await files.goUp()
+        await files.open(other)
+        XCTAssertEqual(files.entries.map(\.name), ["fresh"])
+        await files.open(home)
+        if let entry = files.entries.first(where: { $0.name == name }) { await files.delete(entry) }
     }
 
     func testCancelledDownloadLeavesNothingBehind() async throws {

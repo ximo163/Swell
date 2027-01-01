@@ -14,9 +14,20 @@ final class UIState {
         var perform: () -> Void
     }
 
+    /// 新建或改名的文件夹。`server`：建好之后把这台放进去。
+    struct FolderNaming {
+        var id: UUID?
+        var parentID: UUID?
+        var name = ""
+        var server: UUID?
+    }
+
     var panel: Panel?
     var editing: Server?
     var confirmation: Confirmation?
+    var naming: FolderNaming?
+    /// 每台服务器正在填的转发规则；没有在填就没有。
+    var forwardDrafts: [UUID: ForwardDraft] = [:]
 
     func toggle(_ target: Panel) { panel = panel == target ? nil : target }
 }
@@ -50,6 +61,14 @@ extension HealthMetric {
         case .cpu: "CPU"
         case .memory: tr("内存")
         case .disk: tr("磁盘")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .cpu: "cpu"
+        case .memory: "memorychip"
+        case .disk: "internaldrive"
         }
     }
 }

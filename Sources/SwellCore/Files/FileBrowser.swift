@@ -13,57 +13,143 @@ public struct OverwriteRequest: Sendable {
 @MainActor @Observable
 public final class FileBrowser {
     public private(set) var path = ""
+    /// 正在去、还没到的文件夹；界面先显示它，点了马上有反应。
+    public private(set) var destination: String?
     public private(set) var isLoading = false
     public var problem: String?
     public private(set) var overwrite: OverwriteRequest?
-    public var showsHidden = false
+    public var showsHidden = false { didSet { arrange() } }
+    /// 文件夹在前，名字按访达的规则排。
+    public private(set) var entries: [RemoteEntry] = []
     public let transfers: TransferQueue
 
-    private var all: [RemoteEntry] = []
+    @ObservationIgnored private var all: [RemoteEntry] = [] { didSet { arrange() } }
     @ObservationIgnored private let client: () async throws -> SFTPClient
     /// 只认最后一次打开的目录，慢回来的旧结果丢掉。
     @ObservationIgnored private var visit = 0
 
-    init(client: @escaping () async throws -> SFTPClient) {
+    /// 看过的文件夹。再去时先显示记着的，同时到服务器核对。
+    @ObservationIgnored private var seen: [String: (at: Date, entries: [RemoteEntry])] = [:]
+    /// 提前去取的。
+    @ObservationIgnored private var fetching: [String: Task<[RemoteEntry], Error>] = [:]
+    /// 每改一次东西、每断一次线加一，用来丢掉在那之前取的。
+    @ObservationIgnored private var edits = 0
+    @ObservationIgnored private var warming: Task<Void, Never>?
+
+    init(client: @escaping () async throws -> SFTPClient, transferClient: @escaping () async throws -> SFTPClient) {
         self.client = client
-        transfers = TransferQueue(client: client)
+        transfers = TransferQueue(client: transferClient)
     }
 
-    /// 文件夹在前，名字按访达的规则排。
-    public var entries: [RemoteEntry] {
-        all.filter { showsHidden || !$0.name.hasPrefix(".") }.sorted {
+    /// 只在内容变了时排一次，文件多的时候界面才不卡。
+    private func arrange() {
+        entries = all.filter { showsHidden || !$0.name.hasPrefix(".") }.sorted {
             $0.isDirectory != $1.isDirectory ? $0.isDirectory : $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
     }
 
     // MARK: 浏览
 
-    /// 第一次打开时进入登录用户的主目录；之后停在原来的地方。
+    /// 连上之后先在后台打开，用户点开面板时就已经好了。
+    func warmUp() { warming = Task { if path.isEmpty { await open(".") } else { await refresh() } } }
+
+    /// 第一次打开时进入登录用户的主目录；之后停在原来的地方，先显示记着的，同时核对：终端里可能刚改过东西。
     public func openIfNeeded() async {
-        if path.isEmpty { await open(".") } else if all.isEmpty { await refresh() }
+        await warming?.value
+        guard !isLoading else { return }
+        if path.isEmpty { return await open(".") }
+        if let known = seen[path], Date().timeIntervalSince(known.at) < 2 { return }
+        await refresh()
     }
 
-    public func open(_ target: String) async {
+    /// 用户写的路径：可能是相对的，也可能经过链接。
+    public func open(_ target: String) async { await go(to: target, isExact: false) }
+    public func open(_ entry: RemoteEntry) async { await go(to: entry.path, isExact: !entry.attributes.isSymlink) }
+    public func goUp() async { await go(to: RemotePath.parent(path), isExact: true) }
+    public func refresh() async { await go(to: path.isEmpty ? "." : path, isExact: !path.isEmpty, isRefresh: true) }
+
+    /// 鼠标停在文件夹上，或者选中了它：多半要打开，先去取。
+    public func prefetch(_ entry: RemoteEntry) {
+        let path = entry.path
+        guard entry.isDirectory, !entry.attributes.isSymlink, seen[path] == nil, fetching[path] == nil, fetching.count < 3 else { return }
+        let mine = edits
+        fetching[path] = Task {
+            defer { fetching[path] = nil }
+            let client = try await client()
+            let entries = await client.resolveLinks(try await client.list(path))
+            if mine == edits { remember(path, entries) }
+            return entries
+        }
+    }
+
+    /// `isExact`：路径是服务器给过的真实路径，不用再查。
+    private func go(to target: String, isExact: Bool, isRefresh: Bool = false) async {
         visit += 1
         let mine = visit
+        let before = (path, all)
         isLoading = true
+        destination = nil
+        if isExact, !isRefresh, let known = seen[target] {
+            show(target, known.entries)
+            // 刚取回来的就不用再问一遍。
+            if Date().timeIntervalSince(known.at) < 2 {
+                problem = nil
+                isLoading = false
+                return
+            }
+        } else if !isRefresh, target != "." {
+            destination = target
+        }
         do {
             let client = try await client()
-            let real = try await client.realpath(target)
-            let list = try await client.list(real)
+            let real: String
+            var list: [RemoteEntry]
+            if isExact {
+                real = target
+                if !isRefresh, let early = fetching[target] {
+                    list = try await early.value
+                } else {
+                    list = try await client.list(target)
+                }
+            } else {
+                // 一边查真实路径一边列，省一个来回。
+                async let name = client.realpath(target)
+                async let entries = client.list(target)
+                real = try await name
+                list = try await entries
+                for index in list.indices { list[index].path = RemotePath.join(real, list[index].name) }
+            }
             guard mine == visit else { return }
-            path = real
-            all = list
+            // 列表先给用户看，链接指向什么随后补上；上次查过的先沿用，免得它在列表里跳来跳去。
+            let linked = Set((seen[real]?.entries ?? []).filter { $0.attributes.isSymlink && $0.isDirectory }.map(\.path))
+            for index in list.indices where linked.contains(list[index].path) { list[index].isDirectory = true }
+            show(real, list)
             problem = nil
+            destination = nil
+            list = await client.resolveLinks(list)
+            guard mine == visit else { return }
+            show(real, list)
+            remember(real, list)
         } catch {
             guard mine == visit else { return }
+            (path, all) = before
+            seen[target] = nil
+            destination = nil
             problem = error.localizedDescription
         }
         isLoading = false
     }
 
-    public func refresh() async { await open(path.isEmpty ? "." : path) }
-    public func goUp() async { await open(RemotePath.parent(path)) }
+    private func show(_ path: String, _ entries: [RemoteEntry]) {
+        self.path = path
+        // 内容没变就不动它，免得列表闪一下。
+        if all != entries { all = entries }
+    }
+
+    private func remember(_ path: String, _ entries: [RemoteEntry]) {
+        if seen.count >= 200 { seen = [:] }
+        seen[path] = (Date(), entries)
+    }
 
     // MARK: 修改
 
@@ -94,6 +180,9 @@ public final class FileBrowser {
     private func change(_ work: (SFTPClient) async throws -> Void) async {
         var failure: String?
         do { try await work(try await client()) } catch { failure = error.localizedDescription }
+        seen = [:]
+        fetching = [:]
+        edits += 1
         await refresh()
         if let failure { problem = failure }
     }
@@ -102,6 +191,15 @@ public final class FileBrowser {
 
     public func upload(_ files: [URL]) {
         guard !path.isEmpty, !files.isEmpty else { return }
+        // 还在打开文件夹时，手上的列表可能是旧的，认不出重名。等它打开了再传。
+        guard !isLoading else {
+            let wanted = destination ?? path
+            Task {
+                while isLoading { try? await Task.sleep(for: .milliseconds(50)) }
+                if path == wanted { upload(files) } else { problem = tr("文件夹没有打开，所以没有上传。请再拖一次。") }
+            }
+            return
+        }
         let existing = Set(all.map(\.name))
         let clashes = files.map(RemotePath.uploadName).filter(existing.contains)
         if clashes.isEmpty { start(files, renaming: false) } else { overwrite = OverwriteRequest(names: clashes, files: files) }
@@ -162,6 +260,12 @@ public final class FileBrowser {
     func reset() {
         transfers.cancelAll()
         all = []
+        seen = [:]
+        fetching.values.forEach { $0.cancel() }
+        fetching = [:]
+        edits += 1
+        warming = nil
+        destination = nil
         overwrite = nil
         problem = nil
         isLoading = false

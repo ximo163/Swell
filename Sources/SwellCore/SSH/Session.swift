@@ -29,7 +29,10 @@ public final class Session: Identifiable {
     public let health = HealthMonitor()
     @ObservationIgnored public private(set) lazy var files = FileBrowser { [weak self] in
         guard let self else { throw SFTPError.disconnected("") }
-        return try await self.sftpClient()
+        return try await self.sftpClient(.browsing)
+    } transferClient: { [weak self] in
+        guard let self else { throw SFTPError.disconnected("") }
+        return try await self.sftpClient(.transfers)
     }
 
     @ObservationIgnored private let library: ServerLibrary
@@ -37,7 +40,9 @@ public final class Session: Identifiable {
     @ObservationIgnored private let runtime: Runtime
     @ObservationIgnored private var plan: SSHPlan?
     @ObservationIgnored private var master: PipedProcess?
-    @ObservationIgnored private var sftp: Task<SFTPClient, Error>?
+    /// 看目录和传文件各用一条通道，传大文件时照样能翻目录。
+    private enum SFTPUse { case browsing, transfers }
+    @ObservationIgnored private var sftp: [SFTPUse: Task<SFTPClient, Error>] = [:]
     /// 每次连接加一，用来丢掉上一次连接迟到的回调。
     @ObservationIgnored private var attempt = 0
     /// 这次连接里已经用过的存好的密码；再被问到说明它不对。
@@ -67,6 +72,7 @@ public final class Session: Identifiable {
                 phase = .connected
                 master?.clearErrors()
                 resumeTerminals()
+                files.warmUp()
                 if let plan, let master {
                     health.start(plan.exec(HealthProbe.command))
                     await forwards.start(plan, master)
@@ -136,10 +142,8 @@ public final class Session: Identifiable {
         runtime.unregister(self)
         health.stop()
         files.reset()
-        if let sftp {
-            Task { try? await sftp.value.close() }
-            self.sftp = nil
-        }
+        for task in sftp.values { Task { try? await task.value.close() } }
+        sftp = [:]
         forwards.stop()
         master?.stop()
         master = nil
@@ -185,17 +189,17 @@ public final class Session: Identifiable {
 
     // MARK: 文件
 
-    private func sftpClient() async throws -> SFTPClient {
+    private func sftpClient(_ use: SFTPUse) async throws -> SFTPClient {
         guard phase == .connected, let plan else { throw SFTPError.disconnected(tr("还没有连接服务器")) }
-        if let sftp { return try await sftp.value }
+        if let opened = sftp[use] { return try await opened.value }
         let command = plan.sftp
         let task = Task { try await SFTPClient.open(command) }
-        sftp = task
+        sftp[use] = task
         do {
             return try await task.value
         } catch {
             // 下次再打开时重试，而不是一直记着这次失败。
-            if sftp == task { sftp = nil }
+            if sftp[use] == task { sftp[use] = nil }
             throw error
         }
     }

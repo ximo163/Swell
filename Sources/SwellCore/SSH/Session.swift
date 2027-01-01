@@ -27,13 +27,16 @@ public final class Session: Identifiable {
     public var activeTerminal: UUID?
     public let forwards: Forwarder
     public let health = HealthMonitor()
-    @ObservationIgnored public private(set) lazy var files = FileBrowser { [weak self] in
-        guard let self else { throw SFTPError.disconnected("") }
-        return try await self.sftpClient(.browsing)
-    } transferClient: { [weak self] in
-        guard let self else { throw SFTPError.disconnected("") }
-        return try await self.sftpClient(.transfers)
-    }
+    @ObservationIgnored public private(set) lazy var files = FileBrowser(
+        client: { [weak self] in
+            guard let self else { throw SFTPError.disconnected("") }
+            return try await self.sftpClient(.browsing)
+        },
+        transferClient: { [weak self] in
+            guard let self else { throw SFTPError.disconnected("") }
+            return try await self.sftpClient(.transfers)
+        },
+        unfinished: library.unfinished(of: id), record: { [library, id] in library.setUnfinished($0, of: id) })
 
     @ObservationIgnored private let library: ServerLibrary
     @ObservationIgnored private let broker: AskBroker
@@ -189,9 +192,18 @@ public final class Session: Identifiable {
 
     // MARK: 文件
 
+    /// 测试用。
+    var sftpCommand: LaunchCommand? { plan?.sftp }
+
     private func sftpClient(_ use: SFTPUse) async throws -> SFTPClient {
         guard phase == .connected, let plan else { throw SFTPError.disconnected(tr("还没有连接服务器")) }
-        if let opened = sftp[use] { return try await opened.value }
+        if let opened = sftp[use] {
+            let client = try await opened.value
+            if await !client.isClosed { return client }
+            // 这条通道自己断了（比如 sftp 进程被杀），连接还在，就再开一条。
+            if sftp[use] == opened { sftp[use] = nil }
+            return try await sftpClient(use)
+        }
         let command = plan.sftp
         let task = Task { try await SFTPClient.open(command) }
         sftp[use] = task

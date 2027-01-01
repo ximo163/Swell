@@ -36,9 +36,12 @@ public final class FileBrowser {
     @ObservationIgnored private var edits = 0
     @ObservationIgnored private var warming: Task<Void, Never>?
 
-    init(client: @escaping () async throws -> SFTPClient, transferClient: @escaping () async throws -> SFTPClient) {
+    init(
+        client: @escaping () async throws -> SFTPClient, transferClient: @escaping () async throws -> SFTPClient,
+        unfinished: [TransferTicket], record: @escaping ([TransferTicket]) -> Void
+    ) {
         self.client = client
-        transfers = TransferQueue(client: transferClient)
+        transfers = TransferQueue(client: transferClient, unfinished: unfinished, record: record)
     }
 
     /// 只在内容变了时排一次，文件多的时候界面才不卡。
@@ -51,7 +54,10 @@ public final class FileBrowser {
     // MARK: 浏览
 
     /// 连上之后先在后台打开，用户点开面板时就已经好了。
-    func warmUp() { warming = Task { if path.isEmpty { await open(".") } else { await refresh() } } }
+    func warmUp() {
+        warming = Task { if path.isEmpty { await open(".") } else { await refresh() } }
+        transfers.resumeInterrupted()
+    }
 
     /// 第一次打开时进入登录用户的主目录；之后停在原来的地方，先显示记着的，同时核对：终端里可能刚改过东西。
     public func openIfNeeded() async {
@@ -230,7 +236,9 @@ public final class FileBrowser {
         var taken: Set<String> = []
         for entry in entries {
             let name = Self.free(entry.name) {
-                taken.contains($0) || FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path)
+                let url = folder.appendingPathComponent($0)
+                // 正要写到那里的也算占着，否则同一个文件点两次，两次下载会写进同一个地方。
+                return taken.contains($0) || FileManager.default.fileExists(atPath: url.path) || transfers.isWriting(to: url)
             }
             taken.insert(name)
             transfers.download(entry, to: folder.appendingPathComponent(name))
@@ -240,7 +248,12 @@ public final class FileBrowser {
     /// 下载到指定位置并等它完成。拖到访达时用。
     public func download(_ entry: RemoteEntry, exactlyTo url: URL) async throws {
         await withCheckedContinuation { continuation in
-            transfers.download(entry, to: url) { continuation.resume() }
+            // 暂停之后再续传，还会再结束一次；访达只等第一次。
+            var waiting: CheckedContinuation<Void, Never>? = continuation
+            transfers.download(entry, to: url) {
+                waiting?.resume()
+                waiting = nil
+            }
         }
         guard FileManager.default.fileExists(atPath: url.path) else { throw SFTPError.local(tr("没有下载完成")) }
     }
@@ -258,7 +271,7 @@ public final class FileBrowser {
     }
 
     func reset() {
-        transfers.cancelAll()
+        transfers.suspend()
         all = []
         seen = [:]
         fetching.values.forEach { $0.cancel() }

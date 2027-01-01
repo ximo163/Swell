@@ -497,3 +497,30 @@ final class FolderTests: XCTestCase {
         XCTAssertEqual(outline(), ["a"])
     }
 }
+
+final class TransferTests: XCTestCase {
+    /// 不能把服务器的磁盘写满。
+    func testKeepsRoomOnTheServer() {
+        let gb = Int64(1) << 30
+        XCTAssertNoThrow(try FileCopier.checkRoom(for: 10 * gb, free: 12 * gb, capacity: 100 * gb))
+        XCTAssertThrowsError(try FileCopier.checkRoom(for: 10 * gb, free: 10 * gb + 5, capacity: 100 * gb), "要留出 1 GB")
+        XCTAssertThrowsError(try FileCopier.checkRoom(for: 10 * gb, free: 3 * gb, capacity: 100 * gb))
+        XCTAssertNoThrow(try FileCopier.checkRoom(for: 900 << 20, free: gb, capacity: 2 * gb), "小磁盘只留 5%")
+        XCTAssertNoThrow(try FileCopier.checkRoom(for: 1 << 20, free: 2 << 20, capacity: 100 * gb), "小文件放得下就行")
+        XCTAssertThrowsError(try FileCopier.checkRoom(for: 1 << 20, free: 0, capacity: 100 * gb))
+    }
+
+    func testGateLimits() async {
+        let gate = Gate(2)
+        await gate.enter()
+        await gate.enter()
+        let full = await gate.tryEnter()
+        XCTAssertFalse(full)
+        let waiter = Task { await gate.enter() }
+        await gate.leave()
+        await waiter.value
+        await gate.leave(2)
+        let open = await gate.tryEnter()
+        XCTAssertTrue(open)
+    }
+}

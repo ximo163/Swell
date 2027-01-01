@@ -7,6 +7,8 @@ public struct SwellConfig: Codable, Equatable, Sendable {
     /// 后来加的都是可选的，这样读得了旧配置。
     public var folders: [Folder]?
     public var preferences: Preferences?
+    /// 没传完的文件，按服务器分。
+    public var unfinished: [UUID: [TransferTicket]]?
     public init() {}
 }
 

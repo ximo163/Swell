@@ -92,7 +92,6 @@ extension Strings {
         "Swell 没有在运行": "Swell isn't running",
         "Swell 没有回答": "Swell didn't answer",
         "还有文件没传完，确定要退出吗？": "Files are still transferring. Quit anyway?",
-        "退出后没传完的文件要重新传。": "Unfinished files will have to be transferred again.",
         "继续传输": "Keep Transferring",
         "退出": "Quit",
         "新建服务器": "New Server",
@@ -345,5 +344,13 @@ extension Strings {
         "浅色时的配色": "Colors When Light",
         "深色时的配色": "Colors When Dark",
         "选中文字后，按右键直接复制": "Right-click copies the selected text",
+        "服务器的磁盘放不下，没有上传。要传 {0}，只剩 {1}；写满磁盘会让服务器出故障。": "Not uploaded: the server's disk is too full. This needs {0} and only {1} is free. Filling the disk can break the server.",
+        "有 {0} 个没有传成。{1}": "{0} items couldn't be transferred. {1}",
+        "没传完的会记下来，下次连上后可以接着传。": "Unfinished transfers are remembered. You can continue them after connecting next time.",
+        "{0} 个文件": "{0} files",
+        "暂停": "Pause",
+        "继续传": "Continue",
+        "已暂停，传了 {0}": "Paused at {0}",
+        "上次没传完": "Unfinished from last time",
     ]
 }

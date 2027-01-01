@@ -9,6 +9,7 @@ enum SFTPType {
     static let read: UInt8 = 5
     static let write: UInt8 = 6
     static let lstat: UInt8 = 7
+    static let fsetstat: UInt8 = 10
     static let opendir: UInt8 = 11
     static let readdir: UInt8 = 12
     static let remove: UInt8 = 13
@@ -22,6 +23,8 @@ enum SFTPType {
     static let data: UInt8 = 103
     static let name: UInt8 = 104
     static let attributes: UInt8 = 105
+    static let extended: UInt8 = 200
+    static let extendedReply: UInt8 = 201
 }
 
 struct SFTPOpenFlags: OptionSet {
@@ -58,6 +61,11 @@ struct SFTPWriter {
     mutating func attributes(permissions: UInt32?) {
         uint32(permissions == nil ? 0 : 0x04)
         if let permissions { uint32(permissions) }
+    }
+    /// 只带时间的属性。访问时间和修改时间必须一起给。
+    mutating func times(_ modified: Date) {
+        uint32(0x08)
+        for _ in 0..<2 { uint32(UInt32(clamping: Int(modified.timeIntervalSince1970))) }
     }
 }
 
@@ -108,6 +116,8 @@ public enum SFTPError: LocalizedError, Equatable, Sendable {
     case failed(String)
     /// 问题出在本机这边，文字已经是给用户看的。
     case local(String)
+    /// 传的途中文件被别人改了。
+    case changed(String)
     case malformed
     case disconnected(String)
 
@@ -127,7 +137,7 @@ public enum SFTPError: LocalizedError, Equatable, Sendable {
         case .denied: tr("没有权限")
         case .failed(let text) where text.isEmpty || text == "Failure": tr("服务器拒绝了这个操作")
         case .failed(let text): tr("服务器说：{0}", text)
-        case .local(let text): text
+        case .local(let text), .changed(let text): text
         case .malformed: tr("服务器的回应看不懂")
         case .disconnected(let text): text.isEmpty ? tr("文件通道断开了") : text
         }

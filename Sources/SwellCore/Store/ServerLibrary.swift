@@ -57,6 +57,7 @@ public final class ServerLibrary {
     public private(set) var folders: [Folder] = []
     public private(set) var fontSize: Double = 13
     public private(set) var preferences = Preferences()
+    @ObservationIgnored private var unfinished: [UUID: [TransferTicket]] = [:]
     /// 最近一次写盘失败的原因。
     public var saveProblem: String?
 
@@ -75,6 +76,7 @@ public final class ServerLibrary {
             folders = config.folders ?? []
             fontSize = config.fontSize
             preferences = config.preferences ?? Preferences()
+            unfinished = config.unfinished ?? [:]
             state = .ready
         case .failure(let error):
             state = .locked(error.localizedDescription)
@@ -105,6 +107,7 @@ public final class ServerLibrary {
 
     public func remove(_ id: UUID) {
         servers.removeAll { $0.id == id }
+        unfinished[id] = nil
         persist()
     }
 
@@ -216,6 +219,16 @@ public final class ServerLibrary {
         }
     }
 
+    // MARK: 没传完的
+
+    func unfinished(of server: UUID) -> [TransferTicket] { unfinished[server] ?? [] }
+
+    func setUnfinished(_ tickets: [TransferTicket], of server: UUID) {
+        guard self.server(server) != nil, tickets != unfinished(of: server) else { return }
+        unfinished[server] = tickets.isEmpty ? nil : tickets
+        persist()
+    }
+
     // MARK: 选项
 
     public func setFontSize(_ size: Double) {
@@ -235,6 +248,7 @@ public final class ServerLibrary {
         config.folders = folders
         config.fontSize = fontSize
         config.preferences = preferences
+        config.unfinished = unfinished.isEmpty ? nil : unfinished
         do {
             try storage.save(config)
             saveProblem = nil

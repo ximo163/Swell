@@ -233,7 +233,7 @@ private struct WideServer: View {
             HStack(spacing: 9) {
                 Vessel(
                     size: 30, paint: .init(server.water), level: session.fill, letter: server.initial, isSelected: isSelected,
-                    beat: session.health.beat + pokes, strength: session.stir)
+                    beat: pokes, strength: session.stir)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(server.title).font(Typeface.title(13, isSelected ? .bold : .semibold)).lineLimit(1).truncationMode(.middle)
                     if !place.isEmpty { Text(place).font(Typeface.body(10.5)).foregroundStyle(Palette.inkSoft).lineLimit(1).truncationMode(.middle) }
@@ -327,7 +327,7 @@ private struct RailItem: View {
             VStack(spacing: 5) {
                 Vessel(
                     size: 52, paint: .init(server.water), level: session.fill, letter: server.initial, isSelected: isSelected,
-                    beat: session.health.beat + pokes, strength: session.stir)
+                    beat: pokes, strength: session.stir)
                 Text(server.title)
                     .font(Typeface.title(11, isSelected ? .bold : .semibold))
                     .foregroundStyle(isSelected ? Palette.ink : Palette.inkSoft)
@@ -432,7 +432,7 @@ extension Session {
         }
     }
 
-    /// 每次采样水晃多厉害：越忙越不平静。
+    /// 碰一下晃多厉害：越忙越不平静。
     var stir: CGFloat {
         if phase == .connecting { return 1.3 }
         return 0.22 + 0.7 * CGFloat(health.sample?.cpu ?? 0)

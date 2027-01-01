@@ -10,6 +10,10 @@ final class TerminalPool {
     private(set) var copies = 0
     /// 选中文字后按右键是不是直接复制。
     @ObservationIgnored var rightClickCopies: () -> Bool = { true }
+    /// 光标闪不闪。程序自己要求的样子（比如有的编辑器）优先。
+    @ObservationIgnored var blinksCursor = false {
+        didSet { if blinksCursor != oldValue { for entry in entries.values { entry.view.setCursor(blinks: blinksCursor) } } }
+    }
     @ObservationIgnored private var entries: [UUID: Entry] = [:]
 
     private final class Entry {
@@ -33,6 +37,7 @@ final class TerminalPool {
             view.setAccessibilityElement(true)
             view.setAccessibilityRole(.textArea)
             view.setAccessibilityIdentifier("terminal")
+            view.setCursor(blinks: blinksCursor)
             let bridge = Bridge(session: session, tab: tab.id)
             view.processDelegate = bridge
             entry = Entry(view: view, bridge: bridge)
@@ -166,6 +171,13 @@ struct TerminalHost: NSViewRepresentable {
 }
 
 extension LocalProcessTerminalView {
+    /// 现在的样子和重置之后的样子要分别设。
+    fileprivate func setCursor(blinks: Bool) {
+        let style: CursorStyle = blinks ? .blinkBlock : .steadyBlock
+        setCursorStyle(style)
+        setDefaultCursorStyle(style)
+    }
+
     fileprivate func apply(_ theme: TerminalTheme) {
         installColors(theme.ansi.map { value in
             SwiftTerm.Color(red8: UInt16(value >> 16 & 0xFF), green8: UInt16(value >> 8 & 0xFF), blue8: UInt16(value & 0xFF))

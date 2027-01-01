@@ -400,6 +400,7 @@ final class PreferencesTests: XCTestCase {
     func testDefaults() {
         let options = Preferences()
         XCTAssertFalse(options.showsAddress)
+        XCTAssertFalse(options.blinksCursor)
         XCTAssertTrue(options.hoversAddress && options.rightClickCopies && options.autoHidesPanels)
         XCTAssertEqual(options.look, .system)
         XCTAssertEqual(options.terminalLook, .app)

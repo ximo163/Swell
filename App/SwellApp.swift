@@ -15,7 +15,8 @@ struct SwellApp: App {
                 .environment(workspace)
                 .environment(ui)
                 .environment(delegate.terminals)
-                .frame(minWidth: 760, minHeight: 480)
+                // 侧栏变宽时窗口也要宽一点，标题栏才放得下。
+                .frame(minWidth: workspace.library.isSidebarWide ? 880 : 760, minHeight: 480)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1080, height: 700)

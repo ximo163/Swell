@@ -30,11 +30,13 @@ struct Vessel: View {
     var level: Double
     var letter = ""
     var isSelected = false
-    /// 变化一次，水晃一次。
+    /// 变化一次，水晃一次。只用在用户的动作上；定时来的数据不要接到这里，否则水永远停不下来，一直占着 CPU。
     var beat = 0
     /// 晃得多厉害。
     var strength: CGFloat = 1
 
+    /// 画出来的水位。
+    @State private var shown: Double?
     @State private var count: CGFloat = 0
     @State private var amount: CGFloat = 0
     @State private var isHovering = false
@@ -62,7 +64,14 @@ struct Vessel: View {
             glint
         }
         .frame(width: size, height: size)
-        .animation(still ? nil : Motion.fill, value: level)
+        .onChange(of: level) { _, level in
+            // 差得不多就不动：数值每几秒都会抖一点，跟着抖就一直在重画。
+            let change = abs(level - (shown ?? level))
+            guard change >= 0.06 || shown == nil else { return }
+            // 弹簧要两秒多才停，只给连上、断开这样的大变化；负载起落很快滑过去就停。
+            withAnimation(still || window == .inactive ? nil : change > 0.25 ? Motion.fill : Motion.settle) { shown = level }
+        }
+        .onAppear { shown = level }
         .onChange(of: beat) { slosh(strength) }
         .onHover { inside in
             if inside, !isHovering { slosh(max(strength, 0.8)) }
@@ -74,7 +83,7 @@ struct Vessel: View {
     /// 撑到和罐子一样大，遮罩的水面才和画出来的水面重合。
     private var text: some View { Text(letter).font(Typeface.title(size * 0.42, .heavy)).fixedSize().frame(width: size, height: size) }
 
-    private func wave(mirrored: Bool) -> Wave { Wave(level: level, count: count, amount: mirrored ? -amount : amount, lag: mirrored ? 0.9 : 0) }
+    private func wave(mirrored: Bool) -> Wave { Wave(level: shown ?? level, count: count, amount: mirrored ? -amount : amount, lag: mirrored ? 0.9 : 0) }
 
     private var glint: some View {
         Path { path in

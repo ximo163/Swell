@@ -343,6 +343,7 @@ extension Strings {
         "始终浅色": "Always Light",
         "浅色时的配色": "Colors When Light",
         "深色时的配色": "Colors When Dark",
+        "光标闪烁": "Blinking Cursor",
         "选中文字后，按右键直接复制": "Right-click copies the selected text",
         "服务器的磁盘放不下，没有上传。要传 {0}，只剩 {1}；写满磁盘会让服务器出故障。": "Not uploaded: the server's disk is too full. This needs {0} and only {1} is free. Filling the disk can break the server.",
         "有 {0} 个没有传成。{1}": "{0} items couldn't be transferred. {1}",

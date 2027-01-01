@@ -87,6 +87,7 @@ struct SettingsView: View {
                 Stepper(
                     tr("终端字号：{0}", Int(library.fontSize)),
                     value: Binding(get: { library.fontSize }, set: { library.setFontSize($0) }), in: 9...28)
+                Toggle(tr("光标闪烁"), isOn: option(\.blinksCursor)).accessibilityIdentifier("blinksCursor")
                 Toggle(tr("选中文字后，按右键直接复制"), isOn: option(\.rightClickCopies)).accessibilityIdentifier("rightClickCopies")
             }
         }

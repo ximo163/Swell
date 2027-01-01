@@ -70,7 +70,7 @@ struct HealthPanel: View {
         return VStack(spacing: 2) {
             Vessel(
                 size: 84, paint: .init(water, level: sample.level(of: metric) ?? .calm), level: isPoured ? value ?? 0 : 0,
-                beat: monitor.beat + (isPoured ? 1 : 0), strength: 0.5 + CGFloat(sample.cpu ?? 0) * 0.6)
+                beat: isPoured ? 1 : 0, strength: 0.5 + CGFloat(sample.cpu ?? 0) * 0.6)
             Text(Format.percent(value)).font(Typeface.figure(19, .heavy)).contentTransition(.numericText()).padding(.top, 7)
             Text(metric.title).font(Typeface.body(12, .semibold)).foregroundStyle(Palette.inkSoft)
             Text(note).font(Typeface.figure(10, .regular)).foregroundStyle(Palette.inkFaint).lineLimit(1).minimumScaleFactor(0.8)

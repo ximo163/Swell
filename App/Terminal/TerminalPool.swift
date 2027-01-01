@@ -77,10 +77,10 @@ private final class Bridge: LocalProcessTerminalViewDelegate {
 struct TerminalHost: NSViewRepresentable {
     let session: Session
     let tab: TerminalTab
+    let theme: TerminalTheme
     let fontSize: Double
     let isFocused: Bool
     @Environment(TerminalPool.self) private var pool
-    @Environment(\.colorScheme) private var scheme
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -89,7 +89,7 @@ struct TerminalHost: NSViewRepresentable {
         var shown: UUID?
         var wantsFocus = false
 
-        /// 把键盘交给终端。卡片或抽屉淡出结束时，SwiftUI 会把焦点收走，所以动画之后要再确认；
+        /// 把键盘交给终端。卡片或面板淡出结束时，SwiftUI 会把焦点收走，所以动画之后要再确认；
         /// 用户已经在别的输入框里打字时不抢。
         func claimFocus(for view: NSView) {
             for delay in [0, 0.2, 0.6] {
@@ -114,13 +114,12 @@ struct TerminalHost: NSViewRepresentable {
             view.autoresizingMask = [.width, .height]
             container.addSubview(view)
         }
-        let theme = scheme == .dark ? TerminalTheme.dark : .light
         if isNew || context.coordinator.theme != theme {
             view.apply(theme)
             context.coordinator.theme = theme
         }
         if view.font.pointSize != fontSize { view.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular) }
-        // 刚打开、切换页签、或者关掉抽屉时，把键盘还给终端。
+        // 刚打开、切换页签、或者关掉面板时，把键盘还给终端。
         let shouldClaim = isFocused && (isNew || context.coordinator.shown != tab.id || !context.coordinator.wantsFocus)
         context.coordinator.shown = tab.id
         context.coordinator.wantsFocus = isFocused

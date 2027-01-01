@@ -15,24 +15,30 @@ struct ForwardsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PanelHeader(title: tr("端口转发")) { EmptyView() }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    if server.forwards.isEmpty {
-                        Text(tr("还没有规则。比如把服务器上的数据库端口接到本机来用。")).foregroundStyle(Palette.inkSoft)
-                            .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).padding(.vertical, 6)
-                    }
-                    ForEach(server.forwards) { rule in
-                        ForwardRow(
-                            rule: rule, state: session.forwardState(rule.id), toggle: { toggle(rule, $0) }, remove: { remove(rule) }
-                        )
-                        .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
+            // 规则少时面板就短，多到放不下才滚动。
+            ViewThatFits(in: .vertical) {
+                rules
+                ScrollView { rules }
             }
             editor
         }
+    }
+
+    private var rules: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if server.forwards.isEmpty {
+                Text(tr("还没有规则。比如把服务器上的数据库端口接到本机来用。")).foregroundStyle(Palette.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).padding(.vertical, 6)
+            }
+            ForEach(server.forwards) { rule in
+                ForwardRow(
+                    rule: rule, state: session.forwardState(rule.id), toggle: { toggle(rule, $0) }, remove: { remove(rule) }
+                )
+                .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 12)
     }
 
     private var editor: some View {
@@ -50,15 +56,15 @@ struct ForwardsPanel: View {
                     Spacer()
                 }
             }
-            .animation(Motion.drawer, value: kind)
+            .animation(Motion.layout, value: kind)
             HStack {
                 if let problem { Text(problem).font(Typeface.body(11.5)).foregroundStyle(Palette.strained) }
                 Spacer()
-                Button(tr("添加并打开")) { add() }.buttonStyle(StreamButton(isCompact: true)).accessibilityIdentifier("forward.add")
+                Button(tr("添加并打开")) { add() }.buttonStyle(.primary).accessibilityIdentifier("forward.add")
             }
         }
-        .padding(14)
-        .background { Palette.bank.opacity(0.55) }
+        .padding(16)
+        .background { Palette.well }
     }
 
     private var explanation: String {
@@ -95,7 +101,7 @@ struct ForwardsPanel: View {
     private func update(_ change: (inout [Forward]) -> Void) {
         guard var current = workspace.library.server(server.id) else { return }
         change(&current.forwards)
-        withAnimation(Motion.trailing) { workspace.library.save(current) }
+        withAnimation(Motion.bubbleY) { workspace.library.save(current) }
     }
 }
 
@@ -112,7 +118,7 @@ private struct ForwardRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(source).font(Typeface.figure(13, .semibold))
+                    Text(source).font(Typeface.figure(14, .bold))
                     Text(destination).font(Typeface.body(11.5)).foregroundStyle(Palette.inkSoft).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 4)
@@ -120,7 +126,7 @@ private struct ForwardRow: View {
                     Button(action: remove) { Image(systemName: "trash").font(.system(size: 11)) }
                         .buttonStyle(.quiet).help(tr("删除")).accessibilityLabel(tr("删除"))
                 }
-                Toggle("", isOn: Binding(get: { isOn }, set: toggle)).toggleStyle(StreamToggle())
+                Toggle("", isOn: Binding(get: { isOn }, set: toggle)).toggleStyle(JellyToggle())
                     .accessibilityLabel(source).accessibilityIdentifier("forward.\(rule.listenPort)")
             }
             if case .failed(let reason) = state {
@@ -128,7 +134,7 @@ private struct ForwardRow: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .background { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.ink.opacity(isHovering ? 0.05 : 0)) }
+        .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.ink.opacity(isHovering ? 0.09 : 0.045)) }
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
         .animation(Motion.settle, value: isHovering)

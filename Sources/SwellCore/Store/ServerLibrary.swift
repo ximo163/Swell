@@ -36,6 +36,7 @@ public final class ServerLibrary {
     public private(set) var state: State = .loading
     public private(set) var servers: [Server] = []
     public private(set) var fontSize: Double = 13
+    public private(set) var terminalFollowsSystem = false
     /// 最近一次写盘失败的原因。
     public var saveProblem: String?
 
@@ -52,6 +53,7 @@ public final class ServerLibrary {
         case .success(let config):
             servers = config.servers
             fontSize = config.fontSize
+            terminalFollowsSystem = config.terminalFollowsSystem ?? false
             state = .ready
         case .failure(let error):
             state = .locked(error.localizedDescription)
@@ -101,11 +103,17 @@ public final class ServerLibrary {
         persist()
     }
 
+    public func setTerminalFollowsSystem(_ value: Bool) {
+        terminalFollowsSystem = value
+        persist()
+    }
+
     private func persist() {
         guard state == .ready else { return }
         var config = SwellConfig()
         config.servers = servers
         config.fontSize = fontSize
+        config.terminalFollowsSystem = terminalFollowsSystem
         do {
             try storage.save(config)
             saveProblem = nil

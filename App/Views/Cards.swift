@@ -17,7 +17,7 @@ struct CardBody<Middle: View, Actions: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(Typeface.title(17)).fixedSize(horizontal: false, vertical: true)
+            Text(title).font(Typeface.title(21, .heavy)).fixedSize(horizontal: false, vertical: true)
             Text(message).foregroundStyle(Palette.inkSoft).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
             middle.padding(.top, 14)
             HStack(spacing: 10) {
@@ -26,7 +26,7 @@ struct CardBody<Middle: View, Actions: View>: View {
             }
             .padding(.top, 20)
         }
-        .padding(22)
+        .padding(26)
     }
 }
 
@@ -63,7 +63,7 @@ struct OverwriteCard: View {
             message: tr("替换后，服务器上原来的内容不能恢复。")
         ) {
             Button(tr("取消")) { files.resolveOverwrite(.cancel) }.buttonStyle(.secondary).keyboardShortcut(.cancelAction)
-            Button(tr("替换")) { files.resolveOverwrite(.replace) }.buttonStyle(StreamButton(isDestructive: true))
+            Button(tr("替换")) { files.resolveOverwrite(.replace) }.buttonStyle(JellyButton(isDestructive: true))
                 .accessibilityIdentifier("replace")
             Button(tr("两个都留")) { files.resolveOverwrite(.keepBoth) }.buttonStyle(.primary).keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("keepBoth")
@@ -91,7 +91,7 @@ struct QuestionCard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
-                .background { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.bank.opacity(0.7)) }
+                .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.well) }
             } actions: {
                 Button(tr("不连了")) { workspace.broker.cancel(question.id) }.buttonStyle(.secondary).keyboardShortcut(.cancelAction)
                 Button(tr("信任并连接")) { send() }.buttonStyle(.primary).keyboardShortcut(.defaultAction).accessibilityIdentifier("trust")
@@ -113,7 +113,7 @@ struct QuestionCard: View {
                 SecureField("", text: $text).insetField().onSubmit(send).focused($isFocused).accessibilityIdentifier("secret")
                 if canRemember {
                     HStack(spacing: 8) {
-                        Toggle("", isOn: $remember).toggleStyle(StreamToggle())
+                        Toggle("", isOn: $remember).toggleStyle(JellyToggle())
                         Text(tr("记住，下次不用再输")).font(Typeface.body(12)).foregroundStyle(Palette.inkSoft)
                     }
                 }

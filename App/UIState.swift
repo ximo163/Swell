@@ -2,7 +2,7 @@ import AppKit
 import Observation
 import SwellCore
 
-/// 只属于界面的状态：哪个抽屉开着、正在编辑谁。和连接、文件这些逻辑无关。
+/// 只属于界面的状态：哪个面板开着、正在编辑谁。和连接、文件这些逻辑无关。
 @MainActor @Observable
 final class UIState {
     enum Panel: String { case files, forwards, health }

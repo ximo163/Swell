@@ -94,6 +94,23 @@ final class ServerTests: XCTestCase {
     }
 }
 
+final class TintTests: XCTestCase {
+    func testNewServersGetUnusedColors() {
+        var servers: [Server] = []
+        for _ in Tint.allCases { servers.append(Server(address: "a", tint: Tint.suggestion(for: servers))) }
+        XCTAssertEqual(Set(servers.map(\.water)).count, Tint.allCases.count)
+    }
+
+    /// 0.1.0 存下的配置没有颜色和终端底色，必须照样打得开。
+    func testOldConfigStillLoads() throws {
+        let old = #"{"servers":[{"id":"E3E9FE69-8DCD-48A7-8124-B9DA058CEFF6","name":"n","address":"a","user":"","login":{"method":"automatic","password":"","keyPath":"","passphrase":""},"route":{"kind":"direct","host":"","user":"","password":""},"forwards":[]}],"fontSize":14}"#
+        let config = try JSONDecoder().decode(SwellConfig.self, from: Data(old.utf8))
+        XCTAssertNil(config.servers[0].tint)
+        XCTAssertEqual(config.servers[0].water, .moss, "没选颜色时按编号固定分一种")
+        XCTAssertNil(config.terminalFollowsSystem)
+    }
+}
+
 final class PromptTests: XCTestCase {
     func testHostKey() {
         let prompt = """

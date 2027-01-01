@@ -9,6 +9,7 @@ struct FilesPanel: View {
     @State private var naming: Naming?
     @State private var name = ""
     @FocusState private var nameFocused: Bool
+    @Environment(\.water) private var water
 
     private enum Naming: Equatable { case folder, rename(RemoteEntry) }
 
@@ -24,7 +25,7 @@ struct FilesPanel: View {
             actions
             TransferList(queue: files.transfers)
         }
-        .animation(Motion.drawer, value: naming)
+        .animation(Motion.bubbleY, value: naming)
         .task { await files.openIfNeeded() }
         .onChange(of: files.path) { selection = [] }
     }
@@ -32,7 +33,7 @@ struct FilesPanel: View {
     // MARK: 顶部
 
     private var header: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 10) {
             PanelHeader(title: files.path.isEmpty ? tr("文件") : RemotePath.name(files.path)) {
                 if files.isLoading { ProgressView().controlSize(.small).padding(.trailing, 6) }
                 Button { Task { await files.refresh() } } label: { Image(systemName: "arrow.clockwise") }
@@ -52,7 +53,7 @@ struct FilesPanel: View {
                     .accessibilityLabel(tr("上一级")).accessibilityIdentifier("files.up")
                 PathField(path: files.path) { target in Task { await files.open(target) } }
             }
-            .padding(.leading, 10).padding(.trailing, 14).padding(.bottom, 8)
+            .padding(.leading, 12).padding(.trailing, 18).padding(.bottom, 8)
         }
     }
 
@@ -70,8 +71,8 @@ struct FilesPanel: View {
         HStack(spacing: 8) {
             TextField(tr("名字"), text: $name).insetField().focused($nameFocused).onSubmit(finishNaming)
                 .accessibilityIdentifier("files.name")
-            Button(tr("取消")) { naming = nil }.buttonStyle(.quiet)
-            Button(tr("好")) { finishNaming() }.buttonStyle(StreamButton(isCompact: true)).disabled(name.isEmpty)
+            Button(tr("取消")) { naming = nil }.buttonStyle(.small)
+            Button(tr("好")) { finishNaming() }.buttonStyle(.small).disabled(name.isEmpty)
         }
         .padding(.horizontal, 14).padding(.bottom, 8)
         .onAppear { nameFocused = true }
@@ -99,7 +100,7 @@ struct FilesPanel: View {
 
     private var list: some View {
         FileTable(
-            entries: files.entries, language: Localization.shared.language, selection: $selection, open: open, download: { files.download($0, to: downloads) },
+            entries: files.entries, language: Localization.shared.language, water: water, selection: $selection, open: open, download: { files.download($0, to: downloads) },
             fulfil: { try await files.download($0, exactlyTo: $1) }, menu: menu
         )
         .overlay {
@@ -155,16 +156,16 @@ struct FilesPanel: View {
     // MARK: 底部
 
     private var actions: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Button { chooseFiles() } label: { Label(tr("上传"), systemImage: "arrow.up") }
-                .buttonStyle(StreamButton(isCompact: true)).disabled(files.path.isEmpty).accessibilityIdentifier("files.upload")
+                .buttonStyle(.secondary).disabled(files.path.isEmpty).accessibilityIdentifier("files.upload")
             Button { files.download(selected, to: downloads) } label: { Label(tr("下载"), systemImage: "arrow.down") }
-                .buttonStyle(StreamButton(isCompact: true)).disabled(selection.isEmpty).accessibilityIdentifier("files.download")
+                .buttonStyle(JellyButton(tier: selection.isEmpty ? .secondary : .primary)).disabled(selection.isEmpty).accessibilityIdentifier("files.download")
             Spacer()
             Text(selection.isEmpty ? tr("{0} 项", files.entries.count) : tr("选中 {0} 项", selection.count))
                 .font(Typeface.figure(11, .regular)).foregroundStyle(Palette.inkFaint)
         }
-        .padding(12)
+        .padding(.horizontal, 18).padding(.vertical, 14)
     }
 
     private func chooseFiles() {
@@ -214,7 +215,7 @@ private struct TransferList: View {
                     Text(tr("传输")).font(Typeface.title(12, .medium)).foregroundStyle(Palette.inkSoft)
                     Spacer()
                     if queue.items.contains(where: { !$0.isActive }) {
-                        Button(tr("清掉已完成的")) { withAnimation(Motion.trailing) { queue.clearFinished() } }.buttonStyle(.quiet)
+                        Button(tr("清掉已完成的")) { withAnimation(Motion.bubbleY) { queue.clearFinished() } }.buttonStyle(.quiet)
                     }
                 }
                 .padding(.leading, 18).padding(.trailing, 8).frame(height: 34)
@@ -229,8 +230,8 @@ private struct TransferList: View {
                 }
                 .frame(height: min(CGFloat(queue.items.count) * 42 + 8, 150))
             }
-            .background { Palette.bank.opacity(0.55) }
-            .animation(Motion.trailing, value: queue.items.map(\.id))
+            .background { Palette.well }
+            .animation(Motion.bubbleY, value: queue.items.map(\.id))
             .transition(.move(edge: .bottom))
         }
     }
@@ -239,6 +240,7 @@ private struct TransferList: View {
 private struct TransferRow: View {
     let item: Transfer
     let cancel: () -> Void
+    @Environment(\.water) private var water
 
     var body: some View {
         HStack(spacing: 10) {
@@ -267,11 +269,11 @@ private struct TransferRow: View {
     private var bar: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.accent.opacity(0.18))
-                Capsule().fill(Palette.accent).frame(width: max(proxy.size.width * item.fraction, 3))
+                Capsule().fill(water.colors.base.opacity(0.18))
+                Capsule().fill(water.colors.base).frame(width: max(proxy.size.width * item.fraction, 3))
             }
         }
-        .frame(height: 3)
+        .frame(height: 5)
         .animation(Motion.settle, value: item.fraction)
     }
 
@@ -289,7 +291,7 @@ private struct TransferRow: View {
         case .done: Palette.calm
         case .failed: Palette.strained
         case .cancelled, .waiting: Palette.inkFaint
-        case .running: Palette.accent
+        case .running: water.colors.base
         }
     }
 

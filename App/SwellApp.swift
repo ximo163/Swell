@@ -62,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard workspace.sessions.values.contains(where: { !$0.files.transfers.active.isEmpty }) else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = tr("还有文件没传完，确定要退出吗？")
-        alert.informativeText = tr("退出后没传完的文件要重新传。")
+        alert.informativeText = tr("没传完的会记下来，下次连上后可以接着传。")
         alert.addButton(withTitle: tr("继续传输"))
         alert.addButton(withTitle: tr("退出"))
         return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow

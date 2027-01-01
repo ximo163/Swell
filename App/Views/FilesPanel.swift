@@ -222,7 +222,7 @@ private struct TransferList: View {
                 HStack {
                     Text(tr("传输")).font(Typeface.title(12, .medium)).foregroundStyle(Palette.inkSoft)
                     Spacer()
-                    if queue.items.contains(where: { !$0.isActive }) {
+                    if queue.items.contains(where: { !$0.isActive && $0.state != .paused }) {
                         Button(tr("清掉已完成的")) { withAnimation(Motion.bubbleY) { queue.clearFinished() } }.buttonStyle(.quiet)
                     }
                 }
@@ -230,7 +230,7 @@ private struct TransferList: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(queue.items) { item in
-                            TransferRow(item: item) { queue.cancel(item.id) }
+                            TransferRow(item: item, queue: queue)
                                 .transition(.move(edge: .top).combined(with: .opacity))
                         }
                     }
@@ -247,7 +247,7 @@ private struct TransferList: View {
 
 private struct TransferRow: View {
     let item: Transfer
-    let cancel: () -> Void
+    let queue: TransferQueue
     @Environment(\.water) private var water
 
     var body: some View {
@@ -255,7 +255,12 @@ private struct TransferRow: View {
             Image(systemName: symbol).foregroundStyle(tint).frame(width: 16).nudge(item.state, amount: 0.4)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.name).font(Typeface.body(12)).lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 6) {
+                    Text(item.name).font(Typeface.body(12)).lineLimit(1).truncationMode(.middle)
+                    if item.isDirectory, item.files > 0 {
+                        Text(tr("{0} 个文件", item.files)).font(Typeface.figure(10.5, .regular)).foregroundStyle(Palette.inkFaint).fixedSize()
+                    }
+                }
                 if item.state == .running { bar } else {
                     Text(note).font(Typeface.body(10.5)).foregroundStyle(noteColor).lineLimit(1).help(note)
                         .accessibilityIdentifier("transfer.note.\(item.name)")
@@ -264,14 +269,22 @@ private struct TransferRow: View {
             Spacer(minLength: 0)
             if item.state == .running { Text(Format.speed(item.speed)).font(Typeface.figure(10.5)).foregroundStyle(Palette.inkSoft) }
             if item.isActive {
-                Button(action: cancel) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
-                    .buttonStyle(.quiet).accessibilityLabel(tr("取消"))
-            } else if item.state == .done, let url = item.localURL {
-                Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: { Image(systemName: "magnifyingglass") }
+                button("pause.fill", tr("暂停")) { queue.pause(item.id) }
+                button("xmark", tr("取消")) { queue.cancel(item.id) }
+            } else if item.canResume {
+                button("play.fill", tr("继续传")) { queue.resume(item.id) }
+                button("xmark", tr("取消")) { queue.cancel(item.id) }
+            } else if item.state == .done, item.direction == .download {
+                Button { NSWorkspace.shared.activateFileViewerSelecting([item.localURL]) } label: { Image(systemName: "magnifyingglass") }
                     .buttonStyle(.quiet).help(tr("在访达中显示")).accessibilityLabel(tr("在访达中显示"))
             }
         }
         .padding(.leading, 18).padding(.trailing, 8).frame(height: 42)
+    }
+
+    private func button(_ symbol: String, _ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(.system(size: 9, weight: .bold)) }
+            .buttonStyle(.quiet).help(title).accessibilityLabel(title)
     }
 
     private var bar: some View {
@@ -290,6 +303,7 @@ private struct TransferRow: View {
         case .done: "checkmark.circle.fill"
         case .failed: "exclamationmark.triangle.fill"
         case .cancelled: "minus.circle"
+        case .paused: "pause.circle.fill"
         case .waiting, .running: item.direction == .upload ? "arrow.up" : "arrow.down"
         }
     }
@@ -298,7 +312,7 @@ private struct TransferRow: View {
         switch item.state {
         case .done: Palette.calm
         case .failed: Palette.strained
-        case .cancelled, .waiting: Palette.inkFaint
+        case .cancelled, .waiting, .paused: Palette.inkFaint
         case .running: water.colors.base
         }
     }
@@ -311,6 +325,7 @@ private struct TransferRow: View {
     private var note: String {
         switch item.state {
         case .waiting: tr("排队中")
+        case .paused: item.total > 0 ? tr("已暂停，传了 {0}", Format.percent(item.fraction)) : tr("上次没传完")
         case .running: ""
         case .done: Format.bytes(item.total)
         case .failed(let reason): reason

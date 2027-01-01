@@ -499,6 +499,210 @@ final class ConnectionTests: XCTestCase {
         XCTAssertFalse(files.entries.contains { $0.name == name })
     }
 
+    // MARK: 传输快慢和续传
+
+    private func folder() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("swell-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private func shell(_ command: String) async throws -> String {
+        let result = try await LaunchCommand(path: "/bin/sh", arguments: ["-c", command], environment: ["PATH": "/usr/bin:/bin", "LC_ALL": "C"]).run()
+        return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 在服务器上跑一句，只取 @@ 之间的输出。
+    private func ask(_ session: Session, _ command: String) async throws -> String {
+        let text = try await remote(session, "export LC_ALL=C; r=$(\(command)); printf '@%s%s@%s\\n' '@' \"$r\" '@'")
+        return text.components(separatedBy: "@@").dropFirst().first ?? text
+    }
+
+    private func enter(_ session: Session, _ name: String) async throws -> RemoteEntry {
+        await session.files.openIfNeeded()
+        await session.files.refresh()
+        return try XCTUnwrap(session.files.entries.first { $0.name == name })
+    }
+
+    private func tidy(_ session: Session, _ name: String) async throws {
+        _ = try await remote(session, "chmod -R u+rwx \(name); rm -rf \(name)")
+    }
+
+    private func finish(_ session: Session, _ what: String, seconds: Double = 120, line: UInt = #line) async throws -> Double {
+        let start = Date()
+        try await wait(what, seconds: seconds, line: line) { session.files.transfers.active.isEmpty }
+        return Date().timeIntervalSince(start)
+    }
+
+    /// 23000 个小文件，一共 170 MB：一个一个传要等很多个来回，必须很多个一起走。
+    func testManySmallFiles() async throws {
+        let session = try await connect(fixture.server("many"))
+        let transfers = session.files.transfers
+        let name = "swell-many-\(UUID().uuidString.prefix(8))"
+        _ = try await remote(session, "mkdir -p \(name)/a/b && cd \(name)/a && head -c 170200000 /dev/urandom | split -b 7400 -a 4 - f && mv fa* b/ && : > empty && ln -s empty link && ln -s .. up")
+        let sum = "cd \(name) && find . -type f | sort | tr '\\n' '\\0' | xargs -0 cat | cksum"
+        let theirs = try await ask(session, sum)
+        let entry = try await enter(session, name)
+        let local = try folder()
+
+        session.files.download([entry], to: local)
+        let down = try await finish(session, "下载 23000 个")
+        XCTAssertEqual(transfers.items.first?.state, .done)
+        print("很多小文件：下载 \(transfers.items.first?.files ?? 0) 个，\(String(format: "%.1f", down)) 秒")
+        let copy = local.appendingPathComponent(name)
+        // 链接指向的文件下载成了普通文件，是空的，不影响校验。
+        let ours = try await shell("cd '\(local.path)' && \(sum)")
+        XCTAssertEqual(ours, theirs, "内容要一样")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.appendingPathComponent("a/up").path), "不跟进指向上级的链接")
+        XCTAssertLessThan(down, 60)
+
+        // 同样的请求一个一个发，用来比较。
+        let client = try await SFTPClient.open(try XCTUnwrap(session.sftpCommand))
+        let sample = try await client.list(entry.path + "/a/b").prefix(300)
+        let start = Date()
+        for file in sample {
+            let handle = try await client.open(file.path, .read)
+            _ = try await client.read(handle, at: 0, count: 32768)
+            _ = try await client.read(handle, at: 7400, count: 32768)
+            try await client.close(handle: handle)
+        }
+        let each = Date().timeIntervalSince(start) / Double(max(sample.count, 1))
+        print("很多小文件：一个一个传，每个 \(String(format: "%.2f", each * 1000)) 毫秒，23000 个约 \(Int(each * 23000)) 秒")
+        await client.close()
+
+        let back = name + "-back"
+        let renamed = local.appendingPathComponent(back)
+        try FileManager.default.moveItem(at: copy, to: renamed)
+        session.files.upload([renamed])
+        try await wait("开始上传") { transfers.items.first?.direction == .upload }
+        let up = try await finish(session, "上传 23000 个")
+        XCTAssertEqual(transfers.items.first?.state, .done)
+        print("很多小文件：上传 \(transfers.items.first?.files ?? 0) 个，\(String(format: "%.1f", up)) 秒")
+        let uploaded = try await ask(session, sum.replacingOccurrences(of: name, with: back))
+        XCTAssertEqual(uploaded, theirs)
+        try await tidy(session, name)
+        try await tidy(session, back)
+    }
+
+    /// 慢线路上，小文件也不能一个一个等。
+    func testSmallFilesOverASlowLink() async throws {
+        var server = fixture.server("slow files")
+        server.port = fixture.slowPort
+        let session = try await connect(server)
+        let name = "swell-few-\(UUID().uuidString.prefix(8))"
+        _ = try await remote(session, "mkdir \(name) && cd \(name) && for i in $(seq 500); do echo $i > f$i; done")
+        let entry = try await enter(session, name)
+        let local = try folder()
+        session.files.download([entry], to: local)
+        let spent = try await finish(session, "慢线路下载 500 个")
+        print("慢线路：500 个小文件 \(String(format: "%.1f", spent)) 秒；一个一个传至少要 \(Int(500 * 4 * 0.3)) 秒")
+        XCTAssertEqual(session.files.transfers.items.first?.state, .done)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: local.appendingPathComponent(name).path).count, 500)
+        XCTAssertLessThan(spent, 15)
+        try await tidy(session, name)
+    }
+
+    /// 下载到一半断线：重新连上自动接着传，不从头来。
+    func testDownloadResumesAfterDisconnect() async throws {
+        var server = fixture.server("resume down")
+        server.port = fixture.slowPort
+        let session = try await connect(server)
+        let transfers = session.files.transfers
+        let name = "swell-big-\(UUID().uuidString.prefix(8))"
+        let size = 40 << 20
+        _ = try await remote(session, "head -c \(size) /dev/urandom > \(name)")
+        let entry = try await enter(session, name)
+        let theirs = try await ask(session, "cksum < \(name)")
+        let local = try folder()
+        session.files.download([entry], to: local)
+        try await wait("传到一半", seconds: 60) { (transfers.items.first?.done ?? 0) > Int64(size / 4) }
+        session.disconnect()
+        try await wait("停下") { transfers.items.first?.state == .paused }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: local.appendingPathComponent(name).path), "半截的不能用正式名字")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: local.path).count, 1, "留着半截的")
+
+        session.connect()
+        try await wait("重新连上") { session.phase == .connected }
+        try await wait("接着传完", seconds: 90) { transfers.items.first?.state == .done }
+        let moved = try XCTUnwrap(transfers.items.first?.moved)
+        print("续传下载：一共 \(size)，第二次只传了 \(moved)")
+        XCTAssertLessThan(moved, Int64(size) * 4 / 5)
+        let ours = try await shell("cksum < '\(local.appendingPathComponent(name).path)'")
+        XCTAssertEqual(ours, theirs)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: local.path), [name])
+        try await tidy(session, name)
+    }
+
+    /// 上传到一半退出 App：下次打开还记得，点继续就接着传。
+    func testUploadResumesAfterQuitting() async throws {
+        var server = fixture.server("resume up")
+        server.port = fixture.slowPort
+        var session = try await connect(server)
+        await session.files.openIfNeeded()
+        let local = try folder()
+        let name = "swell-up-\(UUID().uuidString.prefix(8))"
+        let source = local.appendingPathComponent(name)
+        let size = 40 << 20
+        _ = try await shell("head -c \(size) /dev/urandom > '\(source.path)'")
+        session.files.upload([source])
+        try await wait("传到一半", seconds: 60) { (session.files.transfers.items.first?.done ?? 0) > Int64(size / 4) }
+        try await wait("记下来了") { self.saved.with { $0.unfinished?[server.id]?.count } == 1 }
+        workspace.shutDown()
+        try await Task.sleep(for: .seconds(1))
+
+        let saved = saved
+        workspace = Workspace(
+            storage: ConfigStorage(load: { saved.with { $0 } }, save: { new in saved.with { $0 = new } }, setAside: { URL(fileURLWithPath: "/") }),
+            helperPath: fixture.helper)
+        await workspace.library.load()
+        session = workspace.session(server.id)
+        let transfers = session.files.transfers
+        XCTAssertEqual(transfers.items.map(\.state), [.paused])
+        session.connect()
+        try await wait("重新连上") { session.phase == .connected }
+        XCTAssertEqual(transfers.items.map(\.state), [.paused], "退出之前的由用户决定要不要继续")
+        transfers.resume(try XCTUnwrap(transfers.items.first?.id))
+        try await wait("接着传完", seconds: 90) { transfers.items.first?.state == .done }
+        let moved = try XCTUnwrap(transfers.items.first?.moved)
+        print("续传上传：一共 \(size)，第二次只传了 \(moved)")
+        XCTAssertLessThan(moved, Int64(size) * 4 / 5)
+        let theirs = try await ask(session, "cksum < \(name)")
+        let ours = try await shell("cksum < '\(source.path)'")
+        XCTAssertEqual(theirs, ours)
+        try await wait("不再记着") { self.saved.with { $0.unfinished } == nil }
+        try await tidy(session, name)
+    }
+
+    /// 暂停文件夹再继续：传好的跳过。取消则不留半截的。
+    func testPausingAFolder() async throws {
+        var server = fixture.server("pause")
+        server.port = fixture.slowPort
+        let session = try await connect(server)
+        let transfers = session.files.transfers
+        let name = "swell-pause-\(UUID().uuidString.prefix(8))"
+        _ = try await remote(session, "mkdir \(name) && cd \(name) && for i in $(seq 1500); do echo $i > f$i; done; head -c 20000000 /dev/urandom > big; echo no > secret; chmod 000 secret")
+        let entry = try await enter(session, name)
+        let local = try folder()
+        session.files.download([entry], to: local)
+        try await wait("传了一些", seconds: 60) { (transfers.items.first?.files ?? 0) > 200 }
+        let id = try XCTUnwrap(transfers.items.first?.id)
+        transfers.pause(id)
+        try await wait("停下") { transfers.items.first?.state == .paused }
+        transfers.resume(id)
+        try await wait("传完", seconds: 90) { transfers.items.first?.isActive == false }
+        // 一个没权限的文件不该让其它的停下来，但要说出来。
+        guard case .failed(let reason) = transfers.items.first?.state else { return XCTFail("\(String(describing: transfers.items.first?.state))") }
+        XCTAssertTrue(reason.contains("secret"), reason)
+        let copy = local.appendingPathComponent(name)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: copy.path).count, 1501)
+
+        // 已经都有了，再来一遍几乎不用走网络。
+        transfers.resume(id)
+        try await wait("再来一遍", seconds: 60) { transfers.items.first?.isActive == false }
+        XCTAssertEqual(transfers.items.first?.moved, 0)
+        try await tidy(session, name)
+    }
+
     /// 慢线路上翻目录：一来一回 0.3 秒，里面有 300 个文件和 30 个链接。
     /// 以前每一步都等上一步，链接一个一个问，这样的目录要三十多个来回。
     func testBrowsingOverASlowLink() async throws {

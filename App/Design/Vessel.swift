@@ -66,8 +66,10 @@ struct Vessel: View {
         .frame(width: size, height: size)
         .onChange(of: level) { _, level in
             // 差得不多就不动：数值每几秒都会抖一点，跟着抖就一直在重画。
-            guard abs(level - (shown ?? level)) >= 0.04 || shown == nil else { return }
-            withAnimation(still || window == .inactive ? nil : Motion.fill) { shown = level }
+            let change = abs(level - (shown ?? level))
+            guard change >= 0.06 || shown == nil else { return }
+            // 弹簧要两秒多才停，只给连上、断开这样的大变化；负载起落很快滑过去就停。
+            withAnimation(still || window == .inactive ? nil : change > 0.25 ? Motion.fill : Motion.settle) { shown = level }
         }
         .onAppear { shown = level }
         .onChange(of: beat) { slosh(strength) }

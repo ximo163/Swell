@@ -120,6 +120,7 @@ final class SwellUITests: XCTestCase {
             fill("forward.target", target)
             wait("forward.add").click()
             wait("forward.reason.\(listen)")
+            XCTAssertTrue(element("forward.listen").waitForNonExistence(timeout: 5), "加完要收起表单")
         }
         XCTAssertTrue(waitFor(label: "没有转发", "forward.status.\(taken)"))
         XCTAssertTrue(waitFor(label: "用不了", "forward.status.23457"))

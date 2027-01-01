@@ -87,7 +87,11 @@ struct ForwardsPanel: View {
     // MARK: 添加和修改
 
     private var draft: Binding<ForwardDraft> {
-        Binding(get: { ui.forwardDrafts[server.id] ?? ForwardDraft() }, set: { ui.forwardDrafts[server.id] = $0 })
+        Binding(get: { ui.forwardDrafts[server.id] ?? ForwardDraft() }, set: { value in
+            // 表单收起时，正在输入的框会再写一次值；那时已经不在编辑了，写进去会把表单又打开。
+            guard isEditing || server.forwards.isEmpty else { return }
+            ui.forwardDrafts[server.id] = value
+        })
     }
 
     private func close() { withAnimation(Motion.layout) { ui.forwardDrafts[server.id] = nil } }

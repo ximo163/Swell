@@ -18,6 +18,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var hoversAddress = true
     /// 终端里选中文字后，按右键直接复制。
     public var rightClickCopies = true
+    /// 终端光标闪烁。默认不闪：闪烁会让系统一直重新合成窗口，什么都不干也费电。
+    public var blinksCursor = false
     /// 点别处时，收起健康和端口转发的面板。
     public var autoHidesPanels = true
     /// 侧栏用带名字的宽列表。没选过时为 nil：有文件夹就宽，没有就窄。
@@ -36,6 +38,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         showsAddress = read(.showsAddress, false)
         hoversAddress = read(.hoversAddress, true)
         rightClickCopies = read(.rightClickCopies, true)
+        blinksCursor = read(.blinksCursor, false)
         autoHidesPanels = read(.autoHidesPanels, true)
         widensSidebar = try? values.decode(Bool.self, forKey: .widensSidebar)
     }

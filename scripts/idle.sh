@@ -33,4 +33,6 @@ measure 后台
 wait $test
 status=$?
 [ $status = 0 ] || tail -n 30 build/idle-test.log
+# 正常是 5% 上下。超过 20% 说明又有东西在一直重画。
+grep -oE 'Swell [0-9]+' build/idle.txt | awk '$2 > 20 { bad = 1 } END { exit bad }' || { echo "空闲时占用太高"; status=1; }
 exit $status

@@ -5,6 +5,8 @@ struct MainView: View {
     @Environment(Workspace.self) private var workspace
     @Environment(UIState.self) private var ui
 
+    @Environment(TerminalPool.self) private var pool
+
     private var water: Tint { workspace.selectedServer?.water ?? .stream }
 
     var body: some View {
@@ -20,6 +22,7 @@ struct MainView: View {
         .foregroundStyle(Palette.ink)
         .font(Typeface.body())
         .onChange(of: workspace.library.preferences.look, initial: true) { _, look in NSApp.appearance = look.appearance }
+        .onChange(of: workspace.library.preferences.blinksCursor, initial: true) { _, blinks in pool.blinksCursor = blinks }
     }
 
     @ViewBuilder private var content: some View {

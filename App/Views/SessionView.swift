@@ -198,8 +198,9 @@ private struct SessionBar: View {
         HStack(spacing: 8) {
             Text(server.title).font(Typeface.title(20, .heavy)).lineLimit(1)
                 .contentShape(Rectangle()).onHover { isOverTitle = $0 }
-                .overlay(alignment: .bottomLeading) { if isOverTitle, options.hoversAddress { addressTip } }
+                // 放在浮出来的地址前面，否则两个会被当成同一个元素。
                 .accessibilityIdentifier("bar.title")
+                .overlay(alignment: .bottomLeading) { if isOverTitle, options.hoversAddress { addressTip } }
             if options.showsAddress {
                 Text(server.subtitle).font(Typeface.code(11.5)).foregroundStyle(Palette.inkSoft).lineLimit(1).truncationMode(.middle)
                     .layoutPriority(-1).accessibilityIdentifier("bar.address")
@@ -278,7 +279,8 @@ private struct HealthReadout: View {
                         readings(named: true)
                     }
                     readings(named: true)
-                    readings(named: false)
+                    // 再窄也要写全数字，让名字去缩。
+                    readings(named: false).fixedSize()
                 }
             case .waiting:
                 Image(systemName: "drop")

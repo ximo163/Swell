@@ -59,10 +59,13 @@ public final class FileBrowser {
         transfers.resumeInterrupted()
     }
 
-    /// 第一次打开时进入登录用户的主目录；之后停在原来的地方。
+    /// 第一次打开时进入登录用户的主目录；之后停在原来的地方，先显示记着的，同时核对：终端里可能刚改过东西。
     public func openIfNeeded() async {
         await warming?.value
-        if path.isEmpty { await open(".") } else if all.isEmpty, !isLoading { await refresh() }
+        guard !isLoading else { return }
+        if path.isEmpty { return await open(".") }
+        if let known = seen[path], Date().timeIntervalSince(known.at) < 2 { return }
+        await refresh()
     }
 
     /// 用户写的路径：可能是相对的，也可能经过链接。

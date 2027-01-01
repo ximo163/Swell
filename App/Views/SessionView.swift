@@ -213,8 +213,11 @@ private struct SessionBar: View {
             tabs.padding(.leading, 6)
             Spacer(minLength: 8)
             HealthReadout(monitor: session.health, isOn: ui.panel == .health, room: room) { ui.toggle(.health) }
+                // 右边的按钮不让步，地方不够时缩左边的名字和地址。
+                .fixedSize()
                 .background { OutsideClick.Spared() }
             ForwardsReadout(forwards: session.forwards, isOn: ui.panel == .forwards) { ui.toggle(.forwards) }
+                .fixedSize()
                 .background { OutsideClick.Spared() }
             Button { ui.toggle(.files) } label: {
                 HStack(spacing: 6) {
@@ -222,7 +225,7 @@ private struct SessionBar: View {
                     Text(tr("文件"))
                 }
             }
-            .buttonStyle(.toggle(ui.panel == .files)).accessibilityIdentifier("bar.files")
+            .buttonStyle(.toggle(ui.panel == .files)).accessibilityIdentifier("bar.files").fixedSize()
         }
         .padding(.leading, 6).padding(.trailing, 4)
         .frame(height: 60)
@@ -320,6 +323,11 @@ private struct HealthFigure: View, Equatable {
     let level: HealthLevel
     let isNamed: Bool
     let isOn: Bool
+    @Environment(\.water) private var water
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.metric == b.metric && a.value == b.value && a.level == b.level && a.isNamed == b.isNamed && a.isOn == b.isOn
+    }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -332,7 +340,7 @@ private struct HealthFigure: View, Equatable {
             // 颜色之外再加个形状，色弱时也看得出。
             if level > .calm { Image(systemName: "exclamationmark.circle.fill").font(.system(size: 10)) }
         }
-        .foregroundStyle(level == .calm || isOn ? AnyShapeStyle(ForegroundStyle()) : AnyShapeStyle(Palette.level(level)))
+        .foregroundStyle(isOn ? water.colors.on : level == .calm ? Palette.ink : Palette.level(level))
     }
 }
 

@@ -15,24 +15,30 @@ struct ForwardsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PanelHeader(title: tr("端口转发")) { EmptyView() }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    if server.forwards.isEmpty {
-                        Text(tr("还没有规则。比如把服务器上的数据库端口接到本机来用。")).foregroundStyle(Palette.inkSoft)
-                            .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).padding(.vertical, 6)
-                    }
-                    ForEach(server.forwards) { rule in
-                        ForwardRow(
-                            rule: rule, state: session.forwardState(rule.id), toggle: { toggle(rule, $0) }, remove: { remove(rule) }
-                        )
-                        .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14).padding(.vertical, 12)
+            // 规则少时面板就短，多到放不下才滚动。
+            ViewThatFits(in: .vertical) {
+                rules
+                ScrollView { rules }
             }
             editor
         }
+    }
+
+    private var rules: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if server.forwards.isEmpty {
+                Text(tr("还没有规则。比如把服务器上的数据库端口接到本机来用。")).foregroundStyle(Palette.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).padding(.vertical, 6)
+            }
+            ForEach(server.forwards) { rule in
+                ForwardRow(
+                    rule: rule, state: session.forwardState(rule.id), toggle: { toggle(rule, $0) }, remove: { remove(rule) }
+                )
+                .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 12)
     }
 
     private var editor: some View {

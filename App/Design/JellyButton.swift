@@ -71,7 +71,6 @@ struct JellyButton: ButtonStyle {
                 .opacity(isEnabled ? 1 : 0.45)
                 .onHover(perform: hover)
                 .onChange(of: isPressed) { isPressed ? press() : release() }
-                .animation(Motion.settle, value: isFilled)
         }
 
         private var top: Color {
@@ -213,6 +212,8 @@ private struct JellyBody: View, Animatable {
                 shape,
                 with: .linearGradient(
                     Gradient(colors: [top, face]), startPoint: CGPoint(x: 0, y: cap.minY), endPoint: CGPoint(x: 0, y: cap.minY + cap.height * 0.55)))
+            // 素色的顶面放在白卡片上，靠一圈细边认出轮廓。
+            if !isFlat, !shine { context.stroke(shape, with: .color(side.opacity(0.75)), lineWidth: 1) }
             if shine {
                 var line = Path()
                 line.move(to: CGPoint(x: cap.minX + radius, y: cap.minY + 2.2))

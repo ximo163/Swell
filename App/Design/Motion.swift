@@ -20,7 +20,7 @@ enum Motion {
 
     /// 面板从按钮里冒出来：横向先到，纵向软一点，晚半拍。
     static let bubbleX = spring(230, ratio: 0.46)
-    static let bubbleY = spring(180, ratio: 0.40)
+    static let bubbleY = spring(190, ratio: 0.5)
     /// 分段选择和开关的滑块：前沿快，后沿慢，中间就被拉长了。
     static let leading = spring(480, ratio: 0.48)
     static let lagging = spring(200, ratio: 0.46)

@@ -246,7 +246,7 @@ extension Strings {
         "经 HTTP 代理 {0}": "Through the HTTP proxy {0}",
         "（已删除）": "(deleted)",
         "经跳板机 {0}": "Through the jump host {0}",
-        "连接后打开 {0} 条端口转发": "Turns on {0} port forwards after connecting",
+        "连接后打开 {0} 条端口转发": "Port forwards after connecting: {0}",
         "正在重新连接…": "Reconnecting…",
         "松手上传到 {0}": "Drop to upload to {0}",
         "终端 {0}": "Terminal {0}",

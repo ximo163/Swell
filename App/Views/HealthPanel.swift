@@ -73,9 +73,9 @@ struct HealthPanel: View {
                 beat: monitor.beat + (isPoured ? 1 : 0), strength: 0.5 + CGFloat(sample.cpu ?? 0) * 0.6)
             Text(Format.percent(value)).font(Typeface.figure(19, .heavy)).contentTransition(.numericText()).padding(.top, 7)
             Text(metric.title).font(Typeface.body(12, .semibold)).foregroundStyle(Palette.inkSoft)
-            Text(note).font(Typeface.figure(10, .regular)).foregroundStyle(Palette.inkFaint).lineLimit(1).fixedSize()
+            Text(note).font(Typeface.figure(10, .regular)).foregroundStyle(Palette.inkFaint).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .frame(width: 96)
+        .frame(width: 100)
         .accessibilityElement(children: .combine)
     }
 

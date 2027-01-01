@@ -71,7 +71,8 @@ struct Vessel: View {
         .accessibilityHidden(true)
     }
 
-    private var text: some View { Text(letter).font(Typeface.title(size * 0.42, .heavy)).fixedSize() }
+    /// 撑到和罐子一样大，遮罩的水面才和画出来的水面重合。
+    private var text: some View { Text(letter).font(Typeface.title(size * 0.42, .heavy)).fixedSize().frame(width: size, height: size) }
 
     private func wave(mirrored: Bool) -> Wave { Wave(level: level, count: count, amount: mirrored ? -amount : amount, lag: mirrored ? 0.9 : 0) }
 
@@ -80,9 +81,7 @@ struct Vessel: View {
             path.move(to: CGPoint(x: size * 0.17, y: size * 0.37))
             path.addQuadCurve(to: CGPoint(x: size * 0.35, y: size * 0.16), control: CGPoint(x: size * 0.18, y: size * 0.18))
         }
-        .stroke(.white.opacity(0.7), style: StrokeStyle(lineWidth: max(size * 0.045, 2), lineCap: .round))
-        .blendMode(.plusLighter)
-        .opacity(0.55)
+        .stroke(.white.opacity(0.5), style: StrokeStyle(lineWidth: max(size * 0.045, 2), lineCap: .round))
     }
 
     private func slosh(_ strength: CGFloat) {

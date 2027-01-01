@@ -10,8 +10,8 @@ struct Atmosphere: View {
             let reach = max(proxy.size.width, proxy.size.height) * 0.62
             ZStack {
                 water.colors.wash
-                RadialGradient(colors: [water.colors.glow, water.colors.glow.opacity(0)], center: .topLeading, startRadius: 0, endRadius: reach)
-                RadialGradient(colors: [water.colors.glow, water.colors.glow.opacity(0)], center: .bottomTrailing, startRadius: 0, endRadius: reach)
+                RadialGradient(colors: [water.colors.glow.opacity(0.62), water.colors.glow.opacity(0)], center: .topLeading, startRadius: 0, endRadius: reach)
+                RadialGradient(colors: [water.colors.glow.opacity(0.62), water.colors.glow.opacity(0)], center: .bottomTrailing, startRadius: 0, endRadius: reach)
             }
         }
         .animation(.smooth(duration: 0.55), value: water)
@@ -24,8 +24,9 @@ struct Bubble<Content: View>: View {
     /// 从哪里冒出来，对准打开它的那个按钮。
     var anchor: UnitPoint
     @ViewBuilder var content: Content
-    @State private var width: CGFloat = 0.3
-    @State private var height: CGFloat = 0.12
+    @State private var width: CGFloat = 0.45
+    /// 高度起点高一些：整块面板冲过头太多会跑出窗口。
+    @State private var height: CGFloat = 0.7
     @State private var opacity = 0.0
     @Environment(\.accessibilityReduceMotion) private var still
 

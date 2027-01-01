@@ -191,6 +191,7 @@ private struct SessionBar: View {
     @Environment(UIState.self) private var ui
     @Environment(Workspace.self) private var workspace
     @State private var isOverTitle = false
+    @State private var room: CGFloat = 0
 
     private var options: Preferences { workspace.library.preferences }
 
@@ -207,7 +208,7 @@ private struct SessionBar: View {
             }
             tabs.padding(.leading, 6)
             Spacer(minLength: 8)
-            HealthReadout(monitor: session.health, isOn: ui.panel == .health) { ui.toggle(.health) }
+            HealthReadout(monitor: session.health, isOn: ui.panel == .health, room: room) { ui.toggle(.health) }
                 .background { OutsideClick.Spared() }
             ForwardsReadout(forwards: session.forwards, isOn: ui.panel == .forwards) { ui.toggle(.forwards) }
                 .background { OutsideClick.Spared() }
@@ -221,6 +222,7 @@ private struct SessionBar: View {
         }
         .padding(.leading, 6).padding(.trailing, 4)
         .frame(height: 60)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
         .disabled(session.phase != .connected)
     }
 
@@ -259,10 +261,15 @@ private struct SessionBar: View {
     }
 }
 
-/// CPU、内存、磁盘一直都在，哪项吃紧哪项变色。地方够就写名字和延迟，不够就换成图标。
+/// CPU、内存、磁盘一直都在，哪项吃紧哪项变色。窗口够宽就写名字和延迟，不够就换成图标。
+///
+/// 它每几秒就有新数，所以里面不放动画，也不用 `ViewThatFits`：那样每一帧都要把几种排法各量一遍，
+/// 实测什么都不干也能占满一个核。
 private struct HealthReadout: View {
     let monitor: HealthMonitor
     let isOn: Bool
+    /// 标题栏有多宽。
+    let room: CGFloat
     let action: () -> Void
     @Environment(\.water) private var water
 
@@ -270,18 +277,20 @@ private struct HealthReadout: View {
         Button(action: action) {
             switch monitor.state {
             case .live:
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
+                let isWide = room > 640
+                HStack(spacing: isWide ? 12 : 8) {
+                    if isWide {
                         HStack(spacing: 4) {
                             Image(systemName: "drop").foregroundStyle(isOn ? water.colors.on : Palette.calm)
-                            figure(Format.latency(monitor.sample?.latency))
+                            Text(Format.latency(monitor.sample?.latency)).font(Typeface.figure(13, .bold))
                         }
-                        readings(named: true)
                     }
-                    readings(named: true)
-                    // 再窄也要写全数字，让名字去缩。
-                    readings(named: false).fixedSize()
+                    ForEach(HealthMetric.allCases, id: \.self) { metric in
+                        HealthFigure(metric: metric, value: value(metric), level: monitor.sample?.level(of: metric) ?? .calm, isNamed: isWide, isOn: isOn)
+                            .equatable()
+                    }
                 }
+                .fixedSize()
             case .waiting:
                 Image(systemName: "drop")
             case .off, .unavailable:
@@ -298,29 +307,28 @@ private struct HealthReadout: View {
     }
 
     private func value(_ metric: HealthMetric) -> String { Format.percent(monitor.sample?.value(of: metric)) }
+}
 
-    private func figure(_ text: String) -> some View {
-        Text(text).font(Typeface.figure(13, .bold)).contentTransition(.numericText()).animation(Motion.settle, value: text)
-    }
+/// 一项读数。写出来的字没变就不重画。
+private struct HealthFigure: View, Equatable {
+    let metric: HealthMetric
+    let value: String
+    let level: HealthLevel
+    let isNamed: Bool
+    let isOn: Bool
 
-    private func readings(named: Bool) -> some View {
-        HStack(spacing: named ? 12 : 8) {
-            ForEach(HealthMetric.allCases, id: \.self) { metric in
-                let level = monitor.sample?.level(of: metric) ?? .calm
-                HStack(spacing: 4) {
-                    if named {
-                        Text(metric.title).font(Typeface.body(11.5, .medium)).opacity(0.72)
-                    } else {
-                        Image(systemName: metric.symbol).font(.system(size: 11, weight: .semibold))
-                    }
-                    figure(value(metric))
-                    // 颜色之外再加个形状，色弱时也看得出。
-                    if level > .calm { Image(systemName: "exclamationmark.circle.fill").font(.system(size: 10)) }
-                }
-                .foregroundStyle(level == .calm || isOn ? AnyShapeStyle(ForegroundStyle()) : AnyShapeStyle(Palette.level(level)))
-                .nudge(level, amount: 0.3)
+    var body: some View {
+        HStack(spacing: 4) {
+            if isNamed {
+                Text(metric.title).font(Typeface.body(11.5, .medium)).opacity(0.72)
+            } else {
+                Image(systemName: metric.symbol).font(.system(size: 11, weight: .semibold))
             }
+            Text(value).font(Typeface.figure(13, .bold))
+            // 颜色之外再加个形状，色弱时也看得出。
+            if level > .calm { Image(systemName: "exclamationmark.circle.fill").font(.system(size: 10)) }
         }
+        .foregroundStyle(level == .calm || isOn ? AnyShapeStyle(ForegroundStyle()) : AnyShapeStyle(Palette.level(level)))
     }
 }
 

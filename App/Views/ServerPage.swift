@@ -57,10 +57,11 @@ struct ServerPage: View {
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: isConnecting) {
-            // 连接时不停地晃；平时隔几秒动一下，像有风吹过。
-            while !Task.isCancelled {
+            // 连接时不停地晃，平时静着。
+            beat += 1
+            while isConnecting, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(900))
                 beat += 1
-                try? await Task.sleep(for: isConnecting ? .milliseconds(900) : .seconds(5))
             }
         }
     }

@@ -7,6 +7,8 @@ import XCTest
 final class ConnectionTests: XCTestCase {
     private struct Fixture {
         let port: Int
+        /// 这个端口上的 sshd 不许转发。
+        let lockedPort: Int
         let user: String
         let password: String
         let key: String
@@ -17,12 +19,14 @@ final class ConnectionTests: XCTestCase {
             let env = ProcessInfo.processInfo.environment
             guard let port = env["SWELL_TEST_PORT"].flatMap(Int.init), let user = env["SWELL_TEST_USER"],
                 let password = env["SWELL_TEST_PASSWORD"], let key = env["SWELL_TEST_KEY"], let helper = env["SWELL_HELPER"],
-                let proxyPort = env["SWELL_TEST_PROXY_PORT"].flatMap(Int.init)
+                let proxyPort = env["SWELL_TEST_PROXY_PORT"].flatMap(Int.init),
+                let lockedPort = env["SWELL_TEST_LOCKED_PORT"].flatMap(Int.init)
             else {
                 if env["CI"] != nil { XCTFail("CI 上应当备好 ssh 环境") }
                 throw XCTSkip("没有 ssh 测试环境")
             }
-            return Fixture(port: port, user: user, password: password, key: key, helper: helper, proxyPort: proxyPort)
+            return Fixture(
+                port: port, lockedPort: lockedPort, user: user, password: password, key: key, helper: helper, proxyPort: proxyPort)
         }
 
         func server(_ name: String, address: String = "127.0.0.1", method: Login.Method = .key) -> Server {
@@ -221,39 +225,181 @@ final class ConnectionTests: XCTestCase {
 
     // MARK: 端口转发
 
+    /// 等这条规则有结论。
+    private func outcome(_ session: Session, _ rule: Forward, line: UInt = #line) async throws -> ForwardState {
+        try await wait("转发有结论", line: line) { ![.starting, .checking].contains(session.forwards.state(rule.id)) }
+        return session.forwards.state(rule.id)
+    }
+
+    private func add(_ rule: Forward, to session: Session, line: UInt = #line) async throws -> ForwardState {
+        var server = try XCTUnwrap(workspace.library.server(session.id))
+        server.forwards.append(rule)
+        workspace.library.save(server)
+        await session.forwards.open(rule)
+        return try await outcome(session, rule, line: line)
+    }
+
+    private func local(_ listen: Int, to target: Int? = nil, host: String = "127.0.0.1") -> Forward {
+        Forward(kind: .local, listenPort: listen, targetHost: host, targetPort: target ?? fixture.port)
+    }
+
     func testForwards() async throws {
         var server = fixture.server("forwards")
-        let saved = Forward(kind: .local, listenPort: 21001, targetHost: "127.0.0.1", targetPort: fixture.port)
-        let off = Forward(kind: .local, listenPort: 21002, targetHost: "127.0.0.1", targetPort: fixture.port, enabled: false)
+        let saved = local(21001)
+        var off = local(21002)
+        off.enabled = false
         server.forwards = [saved, off]
         let session = try await connect(server)
-        try await wait("自动打开") { session.forwardState(saved.id) == .on }
-        XCTAssertEqual(session.forwardState(off.id), .off)
+        let opened = try await outcome(session, saved)
+        XCTAssertEqual(opened, .on(nil))
+        XCTAssertEqual(session.forwards.state(off.id), .off)
+        XCTAssertEqual(session.forwards.good.map(\.id), [saved.id])
         let first = try await banner(port: 21001)
         XCTAssertTrue(first.hasPrefix("SSH-2.0"), first)
 
-        await session.setForward(saved, on: false)
+        // 多开终端不会再开一份转发。
+        session.newTerminal()
+        session.newTerminal()
+        await session.forwards.recheck()
+        await session.forwards.settle()
+        XCTAssertEqual(session.forwards.state(saved.id), .on(nil))
+
+        await session.forwards.close(saved)
         let closed = try await banner(port: 21001)
         XCTAssertEqual(closed, "")
 
         let reverse = Forward(kind: .remote, listenPort: 21003, targetHost: "127.0.0.1", targetPort: fixture.port)
-        await session.setForward(reverse, on: true)
-        XCTAssertEqual(session.forwardState(reverse.id), .on)
+        let reversed = try await add(reverse, to: session)
+        XCTAssertEqual(reversed, .on(nil))
         let second = try await banner(port: 21003)
         XCTAssertTrue(second.hasPrefix("SSH-2.0"), second)
 
-        let taken = Forward(kind: .local, listenPort: fixture.port, targetHost: "127.0.0.1", targetPort: 80)
-        await session.setForward(taken, on: true)
-        guard case .failed = session.forwardState(taken.id) else { return XCTFail("端口被占用时应当报错") }
-        XCTAssertEqual(session.phase, .connected, "转发失败不该影响连接")
-
         // 动态转发本身就是一个 SOCKS5 代理，正好拿来当另一台服务器的线路。
-        let socks = Forward(kind: .dynamic, listenPort: 21004)
-        await session.setForward(socks, on: true)
-        XCTAssertEqual(session.forwardState(socks.id), .on)
+        let dynamic = try await add(Forward(kind: .dynamic, listenPort: 21004), to: session)
+        XCTAssertEqual(dynamic, .on(nil))
         var through = fixture.server("through")
         through.route = Route(kind: .socks5, host: "127.0.0.1", port: 21004)
         try await connect(through)
+    }
+
+    func testBusyLocalPortNamesTheProgram() async throws {
+        let session = try await connect(fixture.server("busy"))
+
+        // 测试用的代理是 python 跑的，属于当前用户。
+        guard case .failed(.usedByProgram(let python)) = try await add(local(fixture.proxyPort), to: session) else {
+            return XCTFail("应当查出是哪个程序")
+        }
+        XCTAssertTrue(python.name.lowercased().hasPrefix("python"), python.name)
+        XCTAssertGreaterThan(python.pid, 1)
+        XCTAssertNil(python.command, "别的程序的命令行可能带密码，不该拿来显示")
+
+        // 别处开的 ssh 转发：把它的命令给出来，好认出是哪一个。
+        let outside = PipedProcess(LaunchCommand(
+            path: "/usr/bin/ssh",
+            arguments: [
+                "-F", "/dev/null", "-i", fixture.key, "-p", "\(fixture.port)", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                "-o", "BatchMode=yes", "-N", "-L", "127.0.0.1:21010:127.0.0.1:80", "\(fixture.user)@127.0.0.1",
+            ], environment: [:]))
+        try outside.start()
+        defer { outside.stop() }
+        let deadline = Date().addingTimeInterval(15)
+        while await LocalPorts.holders(of: 21010).isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(200)) }
+        let rule = local(21010)
+        guard case .failed(.usedByProgram(let ssh)) = try await add(rule, to: session) else { return XCTFail("应当查出是 ssh") }
+        XCTAssertEqual(ssh.name, "ssh")
+        XCTAssertTrue(ssh.command?.contains("127.0.0.1:21010:127.0.0.1:80") == true, ssh.command ?? "")
+
+        // 它退出之后，重试就能成。
+        outside.stop()
+        await outside.waitForExit()
+        await session.forwards.retry(rule)
+        let recovered = try await outcome(session, rule)
+        XCTAssertEqual(recovered, .on(nil))
+
+        // sshd 是 root 的，看得出被占着，看不到是谁。
+        let hidden = try await add(local(fixture.port), to: session)
+        XCTAssertEqual(hidden, .failed(.usedByHidden))
+        let low = try await add(local(81), to: session)
+        XCTAssertEqual(low, .failed(.needsAdmin))
+        let twice = try await add(local(21010, to: 80), to: session)
+        XCTAssertEqual(twice, .failed(.otherRule(destination: "127.0.0.1:\(fixture.port)")))
+
+        XCTAssertEqual(session.phase, .connected, "转发失败不该影响连接")
+        XCTAssertEqual(session.forwards.failed.count, 4)
+        XCTAssertEqual(session.forwards.good.map(\.id), [rule.id])
+    }
+
+    func testTwoServersWantTheSamePort() async throws {
+        var a = fixture.server("甲")
+        var b = fixture.server("乙")
+        a.forwards = [local(21011)]
+        b.forwards = [local(21011)]
+        let first = try await connect(a)
+        let opened = try await outcome(first, a.forwards[0])
+        XCTAssertEqual(opened, .on(nil))
+        let second = try await connect(b)
+        let refused = try await outcome(second, b.forwards[0])
+        XCTAssertEqual(refused, .failed(.otherServer(id: a.id, rule: a.forwards[0].id, title: "甲")))
+
+        // 改由第二台转发，第一台要说明是谁拿走的。
+        await second.forwards.takeOver(b.forwards[0])
+        let taken = try await outcome(second, b.forwards[0])
+        XCTAssertEqual(taken, .on(nil))
+        XCTAssertEqual(first.forwards.state(a.forwards[0].id), .failed(.otherServer(id: b.id, rule: b.forwards[0].id, title: "乙")))
+        let text = try await banner(port: 21011)
+        XCTAssertTrue(text.hasPrefix("SSH-2.0"), text)
+
+        // 第二台断开，第一台自动接上。
+        second.disconnect()
+        try await wait("自动接上") { first.forwards.state(a.forwards[0].id) == .on(nil) }
+
+        // 第二台再等着，这回删掉第一台，也要接上。
+        second.connect()
+        try await wait("重新连上") { second.phase == .connected }
+        let waiting = try await outcome(second, b.forwards[0])
+        XCTAssertEqual(waiting, .failed(.otherServer(id: a.id, rule: a.forwards[0].id, title: "甲")))
+        workspace.removeServer(a.id)
+        try await wait("删掉后接上") { second.forwards.state(b.forwards[0].id) == .on(nil) }
+    }
+
+    func testOpenPortWithAnUnreachableTargetSaysSo() async throws {
+        let session = try await connect(fixture.server("target"))
+        let refused = try await add(local(21020, to: 1), to: session)
+        XCTAssertEqual(refused, .on(.target(.refused, address: "127.0.0.1:1", fromServer: true)))
+        let unknown = try await add(local(21021, to: 80, host: "no-such-host.invalid"), to: session)
+        XCTAssertEqual(unknown, .on(.target(.unknownHost, address: "no-such-host.invalid:80", fromServer: true)))
+        let back = try await add(Forward(kind: .remote, listenPort: 21022, targetHost: "127.0.0.1", targetPort: 1), to: session)
+        XCTAssertEqual(back, .on(.target(.refused, address: "127.0.0.1:1", fromServer: false)))
+        XCTAssertEqual(session.forwards.doubtful.count, 3)
+
+        // 目标后来启动了，重试就好。这里用另一条规则当那个“后来启动的程序”。
+        let late = local(21023, to: 21024)
+        let before = try await add(late, to: session)
+        XCTAssertEqual(before, .on(.target(.refused, address: "127.0.0.1:21024", fromServer: true)))
+        _ = try await add(local(21024), to: session)
+        await session.forwards.retry(late)
+        let after = try await outcome(session, late)
+        XCTAssertEqual(after, .on(nil))
+    }
+
+    func testServerSideReasons() async throws {
+        let session = try await connect(fixture.server("remote"))
+        func reverse(_ port: Int) -> Forward { Forward(kind: .remote, listenPort: port, targetHost: "127.0.0.1", targetPort: fixture.port) }
+        let used = try await add(reverse(fixture.port), to: session)
+        XCTAssertEqual(used, .failed(.usedOnServer(program: nil)), "sshd 是 root 的，看不到名字")
+        let low = try await add(reverse(81), to: session)
+        XCTAssertEqual(low, .failed(.needsRoot))
+
+        // 不许转发的服务器。
+        var strict = fixture.server("locked")
+        strict.port = fixture.lockedPort
+        let locked = try await connect(strict)
+        let remote = try await add(reverse(21030), to: locked)
+        XCTAssertEqual(remote, .failed(.forbidden))
+        let plain = try await add(local(21031), to: locked)
+        XCTAssertEqual(plain, .on(.forbidden))
+        let socks = try await add(Forward(kind: .dynamic, listenPort: 21032), to: locked)
+        XCTAssertEqual(socks, .on(.forbidden))
     }
 
     // MARK: 文件

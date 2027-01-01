@@ -340,3 +340,57 @@ final class VaultTests: XCTestCase {
     }
 }
 #endif
+
+final class ForwardDiagnosisTests: XCTestCase {
+    func testLocalHolders() {
+        let holders = LocalPorts.parse("""
+            812|/Applications/Foo Bar.app/Contents/MacOS/Foo Bar|/Applications/Foo Bar.app/Contents/MacOS/Foo Bar --token=secret
+            90|ssh|ssh -N -L 1:b|c:2 host
+            坏的一行
+            """)
+        XCTAssertEqual(holders, [
+            PortHolder(name: "Foo Bar", pid: 812, command: nil), PortHolder(name: "ssh", pid: 90, command: "ssh -N -L 1:b|c:2 host"),
+        ])
+    }
+
+    func testRemoteListings() {
+        let ss = """
+            State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess
+            LISTEN 0      128        127.0.0.1:8080      0.0.0.0:*    users:(("nginx",pid=71,fd=6))
+            LISTEN 0      128             [::]:22           [::]:*
+            """
+        XCTAssertEqual(RemotePorts.holder(of: 8080, in: ss), .init(name: "nginx"))
+        XCTAssertEqual(RemotePorts.holder(of: 22, in: ss), .init(name: nil))
+        XCTAssertNil(RemotePorts.holder(of: 80, in: ss), "80 不是 8080")
+
+        let netstat = """
+            Proto Recv-Q Send-Q Local Address  Foreign Address  State   PID/Program name
+            tcp        0      0 0.0.0.0:3306   0.0.0.0:*        LISTEN  1044/mysqld
+            tcp        0      0 0.0.0.0:25     0.0.0.0:*        LISTEN  -
+            """
+        XCTAssertEqual(RemotePorts.holder(of: 3306, in: netstat), .init(name: "mysqld"))
+        XCTAssertEqual(RemotePorts.holder(of: 25, in: netstat), .init(name: nil))
+
+        let mac = """
+            tcp4       0      0  127.0.0.1.631          *.*                    LISTEN
+            tcp4       0      0  10.0.0.2.50022         1.2.3.4.443            ESTABLISHED
+            """
+        XCTAssertEqual(RemotePorts.holder(of: 631, in: mac), .init(name: nil))
+        XCTAssertNil(RemotePorts.holder(of: 443, in: mac))
+    }
+
+    func testTroubles() {
+        XCTAssertEqual(TargetCheck.trouble("Connection refused"), .refused)
+        XCTAssertEqual(TargetCheck.trouble("Operation timed out"), .silent)
+        XCTAssertEqual(TargetCheck.trouble("No route to host"), .silent)
+        XCTAssertEqual(TargetCheck.trouble("Name or service not known"), .unknownHost)
+        XCTAssertEqual(TargetCheck.trouble("nodename nor servname provided, or not known"), .unknownHost)
+        XCTAssertEqual(TargetCheck.trouble("odd"), .other("odd"))
+    }
+
+    /// 转发目标连不上的记录，不能当成连接断开的原因。
+    func testForwardNoiseIsNotADisconnectReason() {
+        XCTAssertTrue(SSHFailure.explain("channel 3: open failed: connect failed: Connection refused\n").isGeneric)
+        XCTAssertTrue(SSHFailure.explain("bind [127.0.0.1]:22: Permission denied\n").isGeneric)
+    }
+}

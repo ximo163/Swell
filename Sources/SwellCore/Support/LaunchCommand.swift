@@ -41,8 +41,8 @@ struct CommandResult: Sendable {
 }
 
 extension LaunchCommand {
-    /// 跑完并收集输出。只用于很快结束的命令（如 ssh -O）。
-    func run() async throws -> CommandResult {
+    /// 跑完并收集输出。只用于很快结束的命令（如 ssh -O）；不一定会结束的要给 `timeout`（秒），到时间就结束它。
+    func run(timeout: Double? = nil) async throws -> CommandResult {
         let stdout = try PipeEnds()
         let stderr = try PipeEnds()
         let nothing = open("/dev/null", O_RDONLY | O_CLOEXEC)
@@ -54,6 +54,7 @@ extension LaunchCommand {
             for end in [stdout.reading, stderr.reading] { close(end) }
             throw error
         }
+        if let timeout { DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { child.terminate() } }
         let output = Locked(Data())
         let errors = Locked(Data())
         return await withCheckedContinuation { continuation in

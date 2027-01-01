@@ -21,7 +21,9 @@ public final class Workspace {
 
     public func session(_ id: UUID) -> Session {
         if let existing = sessions[id] { return existing }
-        let session = Session(id: id, library: library, broker: broker, runtime: runtime)
+        let session = Session(id: id, library: library, broker: broker, runtime: runtime) { [weak self] in
+            self?.sessions.values.map(\.forwards) ?? []
+        }
         sessions[id] = session
         return session
     }

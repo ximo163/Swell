@@ -175,12 +175,14 @@ extension Forward {
         return found
     }
 
+    /// 目标，写成“主机:端口”。
+    public var destination: String { (targetHost.contains(":") ? "[\(targetHost)]" : targetHost) + ":\(targetPort)" }
+
     /// ssh 的 -L/-R/-D 参数。只监听回环地址，不把端口暴露给局域网。
     var sshArguments: [String] {
-        let host = targetHost.contains(":") ? "[\(targetHost)]" : targetHost
         switch kind {
-        case .local: return ["-L", "127.0.0.1:\(listenPort):\(host):\(targetPort)"]
-        case .remote: return ["-R", "127.0.0.1:\(listenPort):\(host):\(targetPort)"]
+        case .local: return ["-L", "127.0.0.1:\(listenPort):\(destination)"]
+        case .remote: return ["-R", "127.0.0.1:\(listenPort):\(destination)"]
         case .dynamic: return ["-D", "127.0.0.1:\(listenPort)"]
         }
     }

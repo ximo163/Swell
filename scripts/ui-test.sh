@@ -17,7 +17,7 @@ for test in json.load(open(os.path.join(root, "manifest.json"))):
         source = os.path.join(root, item["exportedFileName"])
         # 我们自己拍的都以编号或 failure 开头，其余是系统自动附加的。
         name = item["suggestedHumanReadableName"]
-        if source.endswith(".png") and re.match(r"(\d\d-|failure)", name):
+        if source.endswith(".png") and re.match(r"(\d\d\w?-|failure)", name):
             shutil.copy(source, os.path.join("build/shots", re.sub(r"[^\w.-]", "_", name.split("_")[0]) + ".png"))
 PY
 exit $status

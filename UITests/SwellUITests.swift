@@ -65,7 +65,7 @@ final class SwellUITests: XCTestCase {
         wait("bar.files", 30)
     }
 
-    /// CI 按编号逐个跑，中间会切换系统设置：1 主流程，2 深色和英文，3 动画，4 和访达互拖。
+    /// CI 按编号逐个跑，中间会切换系统设置：1 主流程，2 深色和英文，3 动画，4 和访达互拖，5 两台服务器抢同一个端口。
     func test1MainFlow() throws {
         launch(language: "zh-Hans")
         wait("empty.new")
@@ -110,6 +110,23 @@ final class SwellUITests: XCTestCase {
         toggle.click()
         XCTAssertTrue(waitFor(toggle, value: "0"))
         toggle.click()
+        XCTAssertTrue(waitFor(label: "通了", "forward.status.23456"))
+
+        // 一条端口被别的程序占着（测试用的代理），一条目标没开：都要当场说明原因。
+        let taken = env["SWELL_TEST_PROXY_PORT"] ?? "0"
+        for (listen, target) in [(taken, "80"), ("23457", "1")] {
+            wait("forward.new").click()
+            fill("forward.listen", listen)
+            fill("forward.target", target)
+            wait("forward.add").click()
+            wait("forward.reason.\(listen)")
+        }
+        XCTAssertTrue(waitFor(label: "没有转发", "forward.status.\(taken)"))
+        XCTAssertTrue(waitFor(label: "用不了", "forward.status.23457"))
+        shoot("07b-forward-problems")
+        wait("panel.close").click()
+        XCTAssertTrue(element("bar.forwards").label.contains("1 条没转发"), element("bar.forwards").label)
+        shoot("07c-bar")
 
         // 健康
         wait("bar.health").click()
@@ -123,6 +140,11 @@ final class SwellUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         app.typeText("echo second\n")
         shoot("09-two-terminals")
+        wait("bar.forwards").click()
+        wait("forwards.shared")
+        shoot("09b-shared-forwards")
+        wait("panel.close").click()
+        Thread.sleep(forTimeInterval: 1)
         app.typeText("exit\n")
         XCTAssertTrue(element("bar.terminal.2").waitForNonExistence(timeout: 10), "exit 之后那一页应当自己关掉")
         app.terminate()
@@ -141,7 +163,8 @@ final class SwellUITests: XCTestCase {
         app.typeText("ls -la; uname -a\n")
         shoot("11-dark-terminal")
         wait("bar.forwards").click()
-        XCTAssertTrue(waitFor(wait("forward.23456"), value: "1"), "存下来的规则应当自动打开")
+        wait("forward.23456")
+        XCTAssertTrue(waitFor(label: "Working", "forward.status.23456"), "存下来的规则应当自动打开")
         shoot("12-dark-forwards")
         wait("bar.files").click()
         wait("file.from-terminal.txt")
@@ -247,6 +270,41 @@ final class SwellUITests: XCTestCase {
         screen.lifetime = .keepAlways
         add(screen)
         app.terminate()
+    }
+
+    /// 复制出来的服务器带着同样的转发规则，必然撞端口：要说清是谁占着，并且能换过来。
+    func test5SamePortOnTwoServers() throws {
+        launch(language: "zh-Hans")
+        wait("server.山涧").click()
+        wait("connect").click()
+        wait("bar.files", 30)
+        element("server.山涧").rightClick()
+        app.menuItems["复制一份"].firstMatch.click()
+        wait("server.山涧 副本").click()
+        wait("connect").click()
+        wait("bar.files", 30)
+        wait("bar.forwards").click()
+        wait("forward.takeOver.23456")
+        XCTAssertTrue(waitFor(label: "没有转发", "forward.status.23456"))
+        shoot("24-held-by-another-server")
+        // 面板在滚动时，测试框架会误报这个按钮点不到，所以直接在它的位置点鼠标，和用户的操作一样。
+        element("forward.takeOver.23456").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        XCTAssertTrue(waitFor(label: "通了", "forward.status.23456"))
+        wait("panel.close").click()
+        element("server.山涧").click()
+        wait("bar.forwards").click()
+        wait("forward.takeOver.23456")
+        shoot("25-taken-by-the-copy")
+        app.terminate()
+    }
+
+    private func waitFor(label: String, _ id: String) -> Bool {
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if element(id).exists, element(id).label.contains(label) { return true }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        return false
     }
 
     /// 开关的值有时是数字、有时是文字，统一成文字再比。

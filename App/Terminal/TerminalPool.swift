@@ -34,6 +34,7 @@ final class TerminalPool {
             view.setAccessibilityRole(.textArea)
             view.setAccessibilityIdentifier("terminal")
             // 光标不闪：渐隐动画会让整个窗口一直重新合成。程序要求闪的（比如有的编辑器）照样闪。
+            view.setCursorStyle(.steadyBlock)
             view.setDefaultCursorStyle(.steadyBlock)
             let bridge = Bridge(session: session, tab: tab.id)
             view.processDelegate = bridge

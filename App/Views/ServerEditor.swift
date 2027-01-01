@@ -14,7 +14,7 @@ struct ServerEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(isNew ? tr("新建服务器") : tr("编辑服务器")).font(Typeface.title(17)).padding(.bottom, 16)
+            Text(isNew ? tr("新建服务器") : tr("编辑服务器")).font(Typeface.title(22, .heavy)).padding(.bottom, 18)
             VStack(alignment: .leading, spacing: 10) {
                 FormRow(label: tr("地址")) {
                     HStack(spacing: 8) {
@@ -30,6 +30,7 @@ struct ServerEditor: View {
                     TextField(server.address.isEmpty ? tr("可以不填") : server.address, text: $server.name).insetField()
                         .accessibilityIdentifier("name")
                 }
+                FormRow(label: tr("水色")) { colors }
 
                 divider
                 FormRow(label: tr("登录方式")) {
@@ -45,8 +46,8 @@ struct ServerEditor: View {
                 }
                 route
             }
-            .animation(Motion.drawer, value: server.login.method)
-            .animation(Motion.drawer, value: server.route.kind)
+            .animation(Motion.layout, value: server.login.method)
+            .animation(Motion.layout, value: server.route.kind)
 
             if showsProblems, let problem = server.problems.first {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").font(Typeface.body(12)).foregroundStyle(Palette.strained)
@@ -59,19 +60,34 @@ struct ServerEditor: View {
                         ui.editing = nil
                         ui.confirmRemoval(of: server, in: workspace)
                     }
-                    .buttonStyle(StreamButton(tier: .quiet, isDestructive: true))
+                    .buttonStyle(JellyButton(tier: .quiet, isDestructive: true))
                 }
                 Spacer()
                 Button(tr("取消")) { ui.editing = nil }.buttonStyle(.secondary).keyboardShortcut(.cancelAction)
                 Button(tr("保存")) { save() }.buttonStyle(.primary).keyboardShortcut(.defaultAction).accessibilityIdentifier("save")
             }
-            .padding(.top, 20)
+            .padding(.top, 24)
         }
-        .padding(22)
+        .padding(26)
+        .environment(\.water, server.water)
         .onAppear { addressFocused = true }
     }
 
-    private var divider: some View { Rectangle().fill(Palette.hairline).frame(height: 1).padding(.vertical, 6) }
+    private var divider: some View { Color.clear.frame(height: 6) }
+
+    private var colors: some View {
+        HStack(spacing: 11) {
+            ForEach(Tint.allCases) { tint in
+                let isSelected = server.water == tint
+                Button { server.tint = tint } label: {
+                    Vessel(
+                        size: 36, paint: .init(tint), level: isSelected ? 0.74 : 0.42, isSelected: isSelected, beat: isSelected ? 1 : 0)
+                }
+                .buttonStyle(VesselButton()).help(tint.title).accessibilityLabel(tint.title)
+                .accessibilityAddTraits(isSelected ? .isSelected : []).accessibilityIdentifier("tint.\(tint.rawValue)")
+            }
+        }
+    }
 
     @ViewBuilder private var login: some View {
         switch server.login.method {
@@ -85,7 +101,7 @@ struct ServerEditor: View {
             FormRow(label: tr("密钥文件")) {
                 HStack(spacing: 8) {
                     TextField("~/.ssh/id_ed25519", text: $server.login.keyPath).insetField().accessibilityIdentifier("keyPath")
-                    Button(tr("选择…")) { chooseKey() }.buttonStyle(StreamButton(isCompact: true))
+                    Button(tr("选择…")) { chooseKey() }.buttonStyle(.small)
                 }
             }
             FormRow(label: tr("口令")) { SecureField(tr("密钥没加口令就不填"), text: $server.login.passphrase).insetField() }

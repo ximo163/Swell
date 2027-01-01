@@ -3,12 +3,24 @@ import SwiftUI
 
 struct HealthPanel: View {
     let monitor: HealthMonitor
+    let water: Tint
+    @State private var isPoured = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PanelHeader(title: tr("健康状态")) { EmptyView() }
+            PanelHeader(title: monitor.sample?.level.title ?? tr("健康状态")) {
+                if let level = monitor.sample?.level, level > .calm {
+                    Image(systemName: level.symbol).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.level(level))
+                }
+            }
+            .accessibilityElement(children: .contain).accessibilityIdentifier("health.level")
             if let sample = monitor.sample {
                 details(sample).padding(18)
+                    // 面板先冒出来，水再倒进去。
+                    .task {
+                        try? await Task.sleep(for: .milliseconds(160))
+                        isPoured = true
+                    }
             } else {
                 Text(message).foregroundStyle(Palette.inkSoft).fixedSize(horizontal: false, vertical: true).padding(18)
             }
@@ -22,23 +34,15 @@ struct HealthPanel: View {
     }
 
     private func details(_ sample: HealthSample) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Label {
-                Text(sample.level.title).foregroundStyle(Palette.ink)
-            } icon: {
-                Image(systemName: sample.level.symbol).foregroundStyle(Palette.level(sample.level))
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 0) {
+                gauge(sample, .cpu, sample.cores.map { tr("{0} 核", $0) } ?? "")
+                Spacer()
+                gauge(sample, .memory, amount(sample.memoryUsed, sample.memoryTotal, Format.memory))
+                Spacer()
+                gauge(sample, .disk, amount(sample.diskUsed, sample.diskTotal, Format.bytes))
             }
-            .font(Typeface.title(20))
-            .accessibilityIdentifier("health.level")
-
-            VStack(alignment: .leading, spacing: 8) {
-                heading("CPU", Format.percent(sample.cpu), sample.cores.map { tr("{0} 核", $0) } ?? "")
-                Sparkline(values: monitor.cpuHistory).frame(height: 44)
-            }
-            meter(sample, .memory, sample.memory, used: sample.memoryUsed, total: sample.memoryTotal, Format.memory)
-            meter(sample, .disk, sample.disk, used: sample.diskUsed, total: sample.diskTotal, Format.bytes)
-
-            Rectangle().fill(Palette.hairline).frame(height: 1)
+            Sparkline(values: monitor.cpuHistory).frame(height: 46)
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
                 GridRow {
                     fact(tr("延迟"), Format.latency(sample.latency))
@@ -55,33 +59,24 @@ struct HealthPanel: View {
         }
     }
 
-    private func heading(_ title: String, _ value: String, _ note: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(title).font(Typeface.body(12)).foregroundStyle(Palette.inkSoft)
-            Text(value).font(Typeface.figure(14, .semibold)).contentTransition(.numericText())
-            Spacer()
-            Text(note).font(Typeface.figure(11, .regular)).foregroundStyle(Palette.inkFaint)
-        }
+    private func amount(_ used: Int64?, _ total: Int64?, _ format: (Int64) -> String) -> String {
+        guard let used, let total else { return "" }
+        return "\(format(used)) / \(format(total))"
     }
 
-    @ViewBuilder private func meter(
-        _ sample: HealthSample, _ metric: HealthMetric, _ value: Double?, used: Int64?, total: Int64?, _ format: (Int64) -> String
-    ) -> some View {
-        if let value, let used, let total {
-            let level = sample.level(of: metric) ?? .calm
-            VStack(alignment: .leading, spacing: 7) {
-                heading(metric.title, Format.percent(value), "\(format(used)) / \(format(total))")
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Palette.level(level).opacity(0.18))
-                        Capsule().fill(Palette.level(level)).frame(width: max(proxy.size.width * value, 6))
-                    }
-                }
-                .frame(height: 6)
-                .animation(Motion.trailing, value: value)
-            }
-            .accessibilityElement(children: .combine)
+    /// 一只罐子一项，水位就是占用。
+    private func gauge(_ sample: HealthSample, _ metric: HealthMetric, _ note: String) -> some View {
+        let value = sample.value(of: metric)
+        return VStack(spacing: 2) {
+            Vessel(
+                size: 84, paint: .init(water, level: sample.level(of: metric) ?? .calm), level: isPoured ? value ?? 0 : 0,
+                beat: monitor.beat + (isPoured ? 1 : 0), strength: 0.5 + CGFloat(sample.cpu ?? 0) * 0.6)
+            Text(Format.percent(value)).font(Typeface.figure(19, .heavy)).contentTransition(.numericText()).padding(.top, 7)
+            Text(metric.title).font(Typeface.body(12, .semibold)).foregroundStyle(Palette.inkSoft)
+            Text(note).font(Typeface.figure(10, .regular)).foregroundStyle(Palette.inkFaint).lineLimit(1).fixedSize()
         }
+        .frame(width: 96)
+        .accessibilityElement(children: .combine)
     }
 
     private func fact(_ title: String, _ value: String) -> some View {
@@ -98,14 +93,15 @@ private struct Sparkline: View {
     let values: [Double]
     private static let capacity = 48
     @State private var pointer: CGFloat?
+    @Environment(\.water) private var water
 
     var body: some View {
         GeometryReader { proxy in
             let points = Self.points(values, proxy.size)
             ZStack(alignment: .topLeading) {
-                Self.area(points, proxy.size).fill(Palette.accent.opacity(0.10))
+                Self.area(points, proxy.size).fill(water.colors.base.opacity(0.16))
                 Rectangle().fill(Palette.hairline).frame(height: 1).offset(y: proxy.size.height - 1)
-                Self.line(points).stroke(Palette.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                Self.line(points).stroke(water.colors.base, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                 if let pointer, let index = Self.nearest(pointer, points) {
                     marker(points[index], values[index], proxy.size)
                 }
@@ -122,12 +118,12 @@ private struct Sparkline: View {
 
     @ViewBuilder private func marker(_ point: CGPoint, _ value: Double, _ size: CGSize) -> some View {
         Rectangle().fill(Palette.inkFaint.opacity(0.5)).frame(width: 1, height: size.height).offset(x: point.x)
-        Circle().fill(Palette.accent).frame(width: 8, height: 8)
-            .background { Circle().fill(Palette.stone).padding(-2) }
+        Circle().fill(water.colors.base).frame(width: 8, height: 8)
+            .background { Circle().fill(Palette.card).padding(-2) }
             .offset(x: point.x - 4, y: point.y - 4)
         Text(Format.percent(value)).font(Typeface.figure(11))
             .padding(.horizontal, 6).padding(.vertical, 2)
-            .background { Capsule().fill(Palette.bank) }
+            .background { Capsule().fill(Palette.card).shadow(color: .black.opacity(0.2), radius: 3, y: 1) }
             .offset(x: min(max(point.x - 18, 0), size.width - 40), y: -20)
     }
 

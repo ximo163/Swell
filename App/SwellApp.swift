@@ -80,7 +80,7 @@ struct Menus: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button(tr("新建服务器")) { ui.editing = Server() }
+            Button(tr("新建服务器")) { ui.newServer(in: workspace) }
                 .keyboardShortcut("n").disabled(workspace.library.state != .ready)
             Button(tr("新终端")) { session?.newTerminal() }
                 .keyboardShortcut("t").disabled(session == nil)
@@ -135,6 +135,14 @@ struct SettingsView: View {
             Stepper(
                 tr("终端字号：{0}", Int(workspace.library.fontSize)),
                 value: Binding(get: { workspace.library.fontSize }, set: { workspace.library.setFontSize($0) }), in: 9...28)
+            Picker(
+                tr("终端底色"),
+                selection: Binding(get: { workspace.library.terminalFollowsSystem }, set: { workspace.library.setTerminalFollowsSystem($0) })
+            ) {
+                Text(tr("始终深色")).tag(false)
+                Text(tr("跟随系统")).tag(true)
+            }
+            .accessibilityIdentifier("terminalLook")
             LabeledContent(tr("配置")) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("~/.config/swell/config.vault").font(Typeface.code()).textSelection(.enabled)

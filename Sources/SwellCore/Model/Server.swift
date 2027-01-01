@@ -13,10 +13,12 @@ public struct Server: Codable, Identifiable, Hashable, Sendable {
     public var login: Login
     public var route: Route
     public var forwards: [Forward]
+    /// 没选过颜色时为 nil，见 `water`。
+    public var tint: Tint?
 
     public init(
         id: UUID = UUID(), name: String = "", address: String = "", port: Int? = nil, user: String = "",
-        login: Login = Login(), route: Route = Route(), forwards: [Forward] = []
+        login: Login = Login(), route: Route = Route(), forwards: [Forward] = [], tint: Tint? = nil
     ) {
         self.id = id
         self.name = name
@@ -26,6 +28,7 @@ public struct Server: Codable, Identifiable, Hashable, Sendable {
         self.login = login
         self.route = route
         self.forwards = forwards
+        self.tint = tint
     }
 
     public var title: String { name.isEmpty ? address : name }

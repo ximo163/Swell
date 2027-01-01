@@ -4,11 +4,11 @@
 movie=$1
 shift
 mkdir -p "$(dirname "$movie")"
-screencapture -v -V 60 "$movie" &
+screencapture -v -V 80 "$movie" &
 recorder=$!
 sleep 2
 "$@"
 status=$?
-for _ in $(seq 70); do kill -0 $recorder 2>/dev/null || break; sleep 1; done
+for _ in $(seq 90); do kill -0 $recorder 2>/dev/null || break; sleep 1; done
 kill -INT $recorder 2>/dev/null && sleep 3 && kill -9 $recorder 2>/dev/null
 exit $status

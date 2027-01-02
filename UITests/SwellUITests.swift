@@ -523,6 +523,13 @@ final class SwellUITests: XCTestCase {
             app.typeKey(.escape, modifierFlags: [])
             XCTAssertTrue(element("address").waitForNonExistence(timeout: 5), "按 Esc 要能关掉卡片")
             if theme == "fluid" {
+                // 搜索：旧的行要立刻消失，不留影子（看录屏）。
+                element("sidebar.search").click()
+                paste("云")
+                XCTAssertTrue(element("server.山涧").waitForNonExistence(timeout: 1), "搜索时旧的行要马上消失")
+                shoot("50a-fluid-search")
+                app.typeKey(.escape, modifierFlags: [])
+                wait("server.山涧")
                 // 换深浅，再删一台，看揭开和碎屑。
                 element("look.toggle").click()
                 Thread.sleep(forTimeInterval: 1.5)

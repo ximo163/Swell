@@ -90,15 +90,23 @@ private struct FluidList: View {
             .padding(.trailing, 10).frame(height: 44)
             if isWide { search.padding(.horizontal, 10).padding(.bottom, 6) }
             ScrollView {
-                VStack(spacing: 2) {
+                // 两份列表整份互换，不带过场：打字时结果要立刻出来。
+                // 各包一层，里面每行自己的退场就不会跟着播，否则旧的行会拖着影子。
+                Group {
                     if isWide, !query.isEmpty {
                         let found = library.search(query)
-                        ForEach(found) { FluidRow(server: $0, session: workspace.session($0.id), depth: 0, isWide: true, place: library.path(of: $0.folderID), space: space) }
-                        if found.isEmpty { Text(tr("没有找到")).foregroundStyle(Palette.inkSoft).padding(.top, 24) }
-                    } else {
-                        ForEach(library.outline) { row in
-                            line(row).transition(.asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: leaving(row)))
+                        VStack(spacing: 2) {
+                            ForEach(found) { FluidRow(server: $0, session: workspace.session($0.id), depth: 0, isWide: true, place: library.path(of: $0.folderID), space: space) }
+                            if found.isEmpty { Text(tr("没有找到")).foregroundStyle(Palette.inkSoft).padding(.top, 24) }
                         }
+                        .transition(.identity)
+                    } else {
+                        VStack(spacing: 2) {
+                            ForEach(library.outline) { row in
+                                line(row).transition(.asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: leaving(row)))
+                            }
+                        }
+                        .transition(.identity)
                     }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 4)

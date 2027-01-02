@@ -3,7 +3,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 # 同一个用例可能跑几遍（每个主题一遍），结果不能重名。
-result="build/$1${TEST_RUNNER_SWELL_IDLE_THEME:+-$TEST_RUNNER_SWELL_IDLE_THEME}.xcresult"
+result="build/$1${TEST_RUNNER_SWELL_IDLE_THEME:+-$TEST_RUNNER_SWELL_IDLE_THEME}${RUN_NAME:+-$RUN_NAME}.xcresult"
 xcodebuild test-without-building -project Swell.xcodeproj -scheme Swell -configuration Release \
   -destination 'platform=macOS' -derivedDataPath build/dd -resultBundlePath "$result" \
   -only-testing:"SwellUITests/SwellUITests/$1" 2>&1 | tee "build/$1.log" | grep -vE '^ +t = '

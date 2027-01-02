@@ -15,7 +15,7 @@ for item in "$@"; do
   echo none | pbcopy
   what=${item%%-*} theme=${item#*-} variant=
   [[ $theme == *:* ]] && variant=${theme#*:} theme=${theme%%:*}
-  TEST_RUNNER_SWELL_IDLE_THEME=$theme TEST_RUNNER_SWELL_VARIANT=$variant \
+  RUN_NAME=$what$variant TEST_RUNNER_SWELL_IDLE_THEME=$theme TEST_RUNNER_SWELL_VARIANT=$variant \
     bash scripts/ui-test.sh test9Toggle > "build/toggle-$item.log" 2>&1 &
   test=$!
   for _ in $(seq 120); do place=$(pbpaste); [[ $place == at* ]] && break; sleep 1; done

@@ -7,7 +7,6 @@ struct ServerEditor: View {
     @Environment(Workspace.self) private var workspace
     @Environment(UIState.self) private var ui
     @State private var showsProblems = false
-    @FocusState private var addressFocused: Bool
     @State private var page = Page.connection
     @State private var draft = ForwardDraft()
 
@@ -58,7 +57,6 @@ struct ServerEditor: View {
         }
         .padding(26)
         .environment(\.water, server.water)
-        .onAppear { addressFocused = true }
     }
 
     @ViewBuilder private var form: some View {
@@ -72,7 +70,7 @@ struct ServerEditor: View {
         VStack(alignment: .leading, spacing: 10) {
             FormRow(label: tr("地址")) {
                 HStack(spacing: 8) {
-                    TextField(tr("域名或 IP"), text: $server.address).insetField().focused($addressFocused)
+                    TextField(tr("域名或 IP"), text: $server.address).insetField(startsFocused: isNew)
                         .accessibilityIdentifier("address")
                     TextField("22", text: port($server.port)).insetField().frame(width: 72).accessibilityIdentifier("port")
                 }

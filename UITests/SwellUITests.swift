@@ -445,6 +445,8 @@ final class SwellUITests: XCTestCase {
 
     /// 三个主题走一遍：换的时候连接不断，每个主题里主要的东西都能用。外面在录屏。
     func test8Themes() throws {
+        // 一个主题出错，后面的也要看到。
+        continueAfterFailure = true
         launch(language: "zh-Hans")
         wait("server.山涧").click()
         pick("mac")
@@ -457,12 +459,16 @@ final class SwellUITests: XCTestCase {
             pick(theme)
             let number = 40 + index * 6
             XCTAssertTrue(element("bar.files").waitForExistence(timeout: 5), "换主题不能断开连接")
+            // 换完主题，键盘要在终端里：打的字要真的到服务器上。
+            app.typeText("touch typed-\(theme)\n")
+            Thread.sleep(forTimeInterval: 1)
             shoot("\(number)-\(theme)-terminal")
             for (offset, panel) in ["health", "forwards", "files"].enumerated() {
                 wait("bar.\(panel)").click()
                 wait("panel.close")
                 shoot("\(number + 1 + offset)-\(theme)-\(panel)")
             }
+            wait("file.typed-\(theme)")
             element("panel.close").click()
             XCTAssertTrue(element("panel.close").waitForNonExistence(timeout: 5))
             element("server.云岭").click()
@@ -470,6 +476,9 @@ final class SwellUITests: XCTestCase {
             shoot("\(number + 4)-\(theme)-server")
             element("sidebar.new").click()
             wait("address")
+            // 光标应当已经在“地址”里。
+            app.typeText("host")
+            XCTAssertEqual(element("address").value as? String, "host")
             shoot("\(number + 5)-\(theme)-editor")
             app.typeKey(.escape, modifierFlags: [])
             XCTAssertTrue(element("address").waitForNonExistence(timeout: 5), "按 Esc 要能关掉卡片")

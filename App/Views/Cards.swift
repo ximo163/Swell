@@ -58,17 +58,13 @@ struct FolderCard: View {
     @Environment(Workspace.self) private var workspace
     @Environment(UIState.self) private var ui
     @State private var name = ""
-    @FocusState private var isFocused: Bool
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         CardBody(title: naming.id == nil ? tr("新建文件夹") : tr("文件夹改名"), message: tr("把服务器按项目、环境分开放。可以一层套一层。")) {
-            TextField(tr("名字"), text: $name).insetField().focused($isFocused).onSubmit(save).accessibilityIdentifier("folder.name")
-                .onAppear {
-                    name = naming.name
-                    isFocused = true
-                }
+            TextField(tr("名字"), text: $name).insetField(startsFocused: true).onSubmit(save).accessibilityIdentifier("folder.name")
+                .onAppear { name = naming.name }
         } actions: {
             Button(tr("取消")) { ui.naming = nil }.buttonStyle(.secondary).keyboardShortcut(.cancelAction)
             Button(tr("好")) { save() }.buttonStyle(.primary).keyboardShortcut(.defaultAction).disabled(trimmed.isEmpty)
@@ -117,7 +113,6 @@ struct QuestionCard: View {
     @Environment(Workspace.self) private var workspace
     @State private var text = ""
     @State private var remember = false
-    @FocusState private var isFocused: Bool
 
     private var name: String { question.server.title }
 
@@ -150,7 +145,7 @@ struct QuestionCard: View {
     private func secret(title: String, message: String, canRemember: Bool) -> some View {
         CardBody(title: title, message: message) {
             VStack(alignment: .leading, spacing: 10) {
-                SecureField("", text: $text).insetField().onSubmit(send).focused($isFocused).accessibilityIdentifier("secret")
+                SecureField("", text: $text).insetField(startsFocused: true).onSubmit(send).accessibilityIdentifier("secret")
                 if canRemember {
                     HStack(spacing: 8) {
                         Toggle("", isOn: $remember).toggleStyle(ThemeToggle())
@@ -158,7 +153,6 @@ struct QuestionCard: View {
                     }
                 }
             }
-            .onAppear { isFocused = true }
         } actions: {
             Button(tr("取消")) { workspace.broker.cancel(question.id) }.buttonStyle(.secondary).keyboardShortcut(.cancelAction)
             Button(tr("继续")) { send() }.buttonStyle(.primary).keyboardShortcut(.defaultAction).disabled(text.isEmpty)

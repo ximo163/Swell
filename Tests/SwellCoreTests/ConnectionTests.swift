@@ -460,7 +460,8 @@ final class ConnectionTests: XCTestCase {
         XCTAssertEqual(files.transfers.items.map(\.state), [.done, .done])
         await files.refresh()
         XCTAssertEqual(files.entries.map(\.name), ["资料 夹", "big.bin"])
-        XCTAssertEqual(files.entries.last?.attributes.size, UInt64(big.count))
+        // 传完会自己刷新一次，可能盖过上面那次，稍等它回来。
+        try await wait("大小对上") { files.entries.last?.attributes.size == UInt64(big.count) }
 
         // 重名时先问；两个都留。
         files.upload([local.appendingPathComponent("big.bin")])

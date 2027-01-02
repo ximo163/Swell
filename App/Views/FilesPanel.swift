@@ -8,7 +8,6 @@ struct FilesPanel: View {
     @State private var selection: Set<String> = []
     @State private var naming: Naming?
     @State private var name = ""
-    @FocusState private var nameFocused: Bool
     @Environment(\.water) private var water
 
     private enum Naming: Equatable { case folder, rename(RemoteEntry) }
@@ -71,13 +70,12 @@ struct FilesPanel: View {
 
     private var nameField: some View {
         HStack(spacing: 8) {
-            TextField(tr("名字"), text: $name).insetField().focused($nameFocused).onSubmit(finishNaming)
+            TextField(tr("名字"), text: $name).insetField(startsFocused: true).onSubmit(finishNaming)
                 .accessibilityIdentifier("files.name")
             Button(tr("取消")) { naming = nil }.buttonStyle(.small)
             Button(tr("好")) { finishNaming() }.buttonStyle(.small).disabled(name.isEmpty)
         }
         .padding(.horizontal, 14).padding(.bottom, 8)
-        .onAppear { nameFocused = true }
         .transition(.opacity)
     }
 

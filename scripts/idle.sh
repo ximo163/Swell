@@ -19,11 +19,13 @@ measure() { # 主题 前台还是后台
 }
 
 status=0
+# 前面的用例是被直接结束的，留下的连接会让下面数错。
+pkill -f 'ssh .*-M -S'
 for theme in mac fluid stream; do
   TEST_RUNNER_SWELL_IDLE_THEME=$theme bash scripts/ui-test.sh test7Idle > build/idle-test.log 2>&1 &
   test=$!
   for _ in $(seq 120); do [ "$(masters)" -ge 2 ] && break; sleep 1; done
-  app=$(pgrep -x Swell | head -n 1)
+  for _ in $(seq 10); do app=$(pgrep -x Swell | head -n 1); [ -n "$app" ] && break; sleep 1; done
   [ -n "$app" ] || { cat build/idle-test.log; exit 1; }
   screen=$(pgrep -x WindowServer | head -n 1)
   began=$(date +%s)
@@ -33,6 +35,7 @@ for theme in mac fluid stream; do
   measure $theme 后台
   wait $test || { tail -n 30 build/idle-test.log; status=1; }
   # 上一轮的连接要先退干净，下一轮才数得准。
+  pkill -f 'ssh .*-M -S'
   for _ in $(seq 20); do [ "$(masters)" -eq 0 ] && break; sleep 1; done
 done
 # 正常是 5% 上下。超过 20% 说明又有东西在一直重画。

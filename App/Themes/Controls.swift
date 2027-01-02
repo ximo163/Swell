@@ -64,15 +64,26 @@ struct SegmentedChoice<Value: Hashable>: View {
 /// 输入框。
 struct InsetField: ViewModifier {
     var font: Font
+    /// 一出现就把光标放进来。
+    var startsFocused: Bool
     @FocusState private var isFocused: Bool
 
     func body(content: Content) -> some View {
         Themes.current.field(AnyView(content.focused($isFocused)), font, isFocused: isFocused)
+            .task {
+                guard startsFocused else { return }
+                // 刚出现的那一刻输入框还不在窗口里，要等一拍。
+                try? await Task.sleep(for: .milliseconds(60))
+                isFocused = true
+            }
     }
 }
 
 extension View {
-    func insetField(_ font: Font = Typeface.body(13)) -> some View { modifier(InsetField(font: font)) }
+    /// 要自动聚焦就用 `startsFocused`，不要在外面再套一层 `focused`：两层会互相抵消。
+    func insetField(_ font: Font = Typeface.body(13), startsFocused: Bool = false) -> some View {
+        modifier(InsetField(font: font, startsFocused: startsFocused))
+    }
 }
 
 /// 居中的卡片，盖住整个窗口。

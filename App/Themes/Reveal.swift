@@ -90,8 +90,12 @@ struct RevealAnchor: NSViewRepresentable {
     private final class Anchor: NSView {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let window { Reveal.window = window }
+            guard let window else { return }
+            Reveal.window = window
+            // 窗口打开时，系统会把键盘给第一个输入框，也就是搜索框；先由这里接着。
+            window.initialFirstResponder = self
         }
+        override var acceptsFirstResponder: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }

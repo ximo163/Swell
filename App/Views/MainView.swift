@@ -23,6 +23,8 @@ struct MainView: View {
             .foregroundStyle(Palette.ink)
             .font(Typeface.body())
             .frame(minWidth: theme.minWidth(workspace.library), minHeight: 480)
+            // 搜索框不能一直占着键盘：选了一台，键盘就该交出来，连上后给终端。
+            .onChange(of: workspace.selection) { Reveal.window?.makeFirstResponder(nil) }
             .onChange(of: options.theme, initial: true) { _, id in Themes.shared.use(id) }
             .onChange(of: options.look, initial: true) { old, look in
                 if old != look, theme.moves.revealsLook {

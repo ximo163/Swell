@@ -11,7 +11,7 @@ struct Vessel: View {
         var on: Color
 
         init(_ water: Tint) {
-            let colors = water.colors
+            let colors = WaterColors.of(water)
             (top, base, ink, on) = (colors.top, colors.base, colors.ink, colors.on)
         }
 

@@ -76,6 +76,8 @@ public final class ServerLibrary {
             folders = config.folders ?? []
             fontSize = config.fontSize
             preferences = config.preferences ?? Preferences()
+            // 更早的配置里连选项都没有，但已经存了服务器，说明不是新用户。
+            if config.preferences == nil, !config.servers.isEmpty { preferences.theme = Preferences.original }
             unfinished = config.unfinished ?? [:]
             state = .ready
         case .failure(let error):

@@ -7,7 +7,6 @@ struct ServerEditor: View {
     @Environment(Workspace.self) private var workspace
     @Environment(UIState.self) private var ui
     @State private var showsProblems = false
-    @FocusState private var addressFocused: Bool
     @State private var page = Page.connection
     @State private var draft = ForwardDraft()
 
@@ -48,7 +47,7 @@ struct ServerEditor: View {
                         ui.editing = nil
                         ui.confirmRemoval(of: server, in: workspace)
                     }
-                    .buttonStyle(JellyButton(tier: .quiet, isDestructive: true))
+                    .buttonStyle(ThemeButton(tier: .quiet, isDestructive: true))
                 }
                 Spacer()
                 Button(tr("取消")) { ui.editing = nil }.buttonStyle(.secondary).keyboardShortcut(.cancelAction)
@@ -58,7 +57,6 @@ struct ServerEditor: View {
         }
         .padding(26)
         .environment(\.water, server.water)
-        .onAppear { addressFocused = true }
     }
 
     @ViewBuilder private var form: some View {
@@ -72,7 +70,7 @@ struct ServerEditor: View {
         VStack(alignment: .leading, spacing: 10) {
             FormRow(label: tr("地址")) {
                 HStack(spacing: 8) {
-                    TextField(tr("域名或 IP"), text: $server.address).insetField().focused($addressFocused)
+                    TextField(tr("域名或 IP"), text: $server.address).insetField(startsFocused: isNew)
                         .accessibilityIdentifier("address")
                     TextField("22", text: port($server.port)).insetField().frame(width: 72).accessibilityIdentifier("port")
                 }
@@ -93,7 +91,7 @@ struct ServerEditor: View {
                     .labelsHidden().accessibilityIdentifier("folder")
                 }
             }
-            FormRow(label: tr("水色")) { colors }
+            FormRow(label: Themes.current.tintLabel) { colors }
 
             divider
             FormRow(label: tr("登录方式")) {
@@ -135,10 +133,10 @@ struct ServerEditor: View {
                         Image(systemName: "trash").font(.system(size: 11))
                     }
                     .buttonStyle(.quiet).help(tr("删除")).accessibilityLabel(tr("删除"))
-                    Toggle("", isOn: enabled(rule.id)).toggleStyle(JellyToggle()).accessibilityLabel(rule.source)
+                    Toggle("", isOn: enabled(rule.id)).toggleStyle(ThemeToggle()).accessibilityLabel(rule.source)
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
-                .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.ink.opacity(0.045)) }
+                .background { RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(Palette.ink.opacity(0.045)) }
                 .accessibilityElement(children: .contain).accessibilityIdentifier("editor.forward.\(rule.listenPort)")
             }
             ForwardForm(draft: $draft, addTitle: tr("添加")) {
@@ -149,7 +147,7 @@ struct ServerEditor: View {
             }
             .id(draft.id)
             .padding(14)
-            .background { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.well) }
+            .background { RoundedRectangle(cornerRadius: Radius.stage, style: .continuous).fill(Palette.well) }
         }
         .animation(Motion.layout, value: server.forwards)
     }
@@ -166,12 +164,9 @@ struct ServerEditor: View {
         HStack(spacing: 11) {
             ForEach(Tint.allCases) { tint in
                 let isSelected = server.water == tint
-                Button { server.tint = tint } label: {
-                    Vessel(
-                        size: 36, paint: .init(tint), level: isSelected ? 0.74 : 0.42, isSelected: isSelected, beat: isSelected ? 1 : 0)
-                }
-                .buttonStyle(VesselButton()).help(tint.title).accessibilityLabel(tint.title)
-                .accessibilityAddTraits(isSelected ? .isSelected : []).accessibilityIdentifier("tint.\(tint.rawValue)")
+                Themes.current.swatch(tint, isSelected: isSelected) { server.tint = tint }
+                    .help(tint.title).accessibilityLabel(tint.title)
+                    .accessibilityAddTraits(isSelected ? .isSelected : []).accessibilityIdentifier("tint.\(tint.rawValue)")
             }
         }
     }

@@ -4,7 +4,6 @@ import SwiftUI
 struct HealthPanel: View {
     let monitor: HealthMonitor
     let water: Tint
-    @State private var isPoured = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -16,11 +15,6 @@ struct HealthPanel: View {
             .accessibilityElement(children: .contain).accessibilityIdentifier("health.level")
             if let sample = monitor.sample {
                 details(sample).padding(18)
-                    // 面板先冒出来，水再倒进去。
-                    .task {
-                        try? await Task.sleep(for: .milliseconds(160))
-                        isPoured = true
-                    }
             } else {
                 Text(message).foregroundStyle(Palette.inkSoft).fixedSize(horizontal: false, vertical: true).padding(18)
             }
@@ -35,13 +29,12 @@ struct HealthPanel: View {
 
     private func details(_ sample: HealthSample) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 0) {
-                gauge(sample, .cpu, sample.cores.map { tr("{0} 核", $0) } ?? "")
-                Spacer()
-                gauge(sample, .memory, amount(sample.memoryUsed, sample.memoryTotal, Format.memory))
-                Spacer()
-                gauge(sample, .disk, amount(sample.diskUsed, sample.diskTotal, Format.bytes))
-            }
+            Themes.current.gauges(
+                [
+                    reading(sample, .cpu, sample.cores.map { tr("{0} 核", $0) } ?? ""),
+                    reading(sample, .memory, amount(sample.memoryUsed, sample.memoryTotal, Format.memory)),
+                    reading(sample, .disk, amount(sample.diskUsed, sample.diskTotal, Format.bytes)),
+                ], water)
             Sparkline(values: monitor.cpuHistory).frame(height: 46)
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
                 GridRow {
@@ -64,19 +57,8 @@ struct HealthPanel: View {
         return "\(format(used)) / \(format(total))"
     }
 
-    /// 一只罐子一项，水位就是占用。
-    private func gauge(_ sample: HealthSample, _ metric: HealthMetric, _ note: String) -> some View {
-        let value = sample.value(of: metric)
-        return VStack(spacing: 2) {
-            Vessel(
-                size: 84, paint: .init(water, level: sample.level(of: metric) ?? .calm), level: isPoured ? value ?? 0 : 0,
-                beat: isPoured ? 1 : 0, strength: 0.5 + CGFloat(sample.cpu ?? 0) * 0.6)
-            Text(Format.percent(value)).font(Typeface.figure(19, .heavy)).contentTransition(.numericText()).padding(.top, 7)
-            Text(metric.title).font(Typeface.body(12, .semibold)).foregroundStyle(Palette.inkSoft)
-            Text(note).font(Typeface.figure(10, .regular)).foregroundStyle(Palette.inkFaint).lineLimit(1).minimumScaleFactor(0.8)
-        }
-        .frame(width: 100)
-        .accessibilityElement(children: .combine)
+    private func reading(_ sample: HealthSample, _ metric: HealthMetric, _ note: String) -> Reading {
+        Reading(metric: metric, value: sample.value(of: metric), level: sample.level(of: metric) ?? .calm, note: note)
     }
 
     private func fact(_ title: String, _ value: String) -> some View {

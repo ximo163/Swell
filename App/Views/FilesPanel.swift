@@ -8,7 +8,6 @@ struct FilesPanel: View {
     @State private var selection: Set<String> = []
     @State private var naming: Naming?
     @State private var name = ""
-    @FocusState private var nameFocused: Bool
     @Environment(\.water) private var water
 
     private enum Naming: Equatable { case folder, rename(RemoteEntry) }
@@ -71,13 +70,12 @@ struct FilesPanel: View {
 
     private var nameField: some View {
         HStack(spacing: 8) {
-            TextField(tr("名字"), text: $name).insetField().focused($nameFocused).onSubmit(finishNaming)
+            TextField(tr("名字"), text: $name).insetField(startsFocused: true).onSubmit(finishNaming)
                 .accessibilityIdentifier("files.name")
             Button(tr("取消")) { naming = nil }.buttonStyle(.small)
             Button(tr("好")) { finishNaming() }.buttonStyle(.small).disabled(name.isEmpty)
         }
         .padding(.horizontal, 14).padding(.bottom, 8)
-        .onAppear { nameFocused = true }
         .transition(.opacity)
     }
 
@@ -102,7 +100,7 @@ struct FilesPanel: View {
 
     private var list: some View {
         FileTable(
-            entries: files.entries, language: Localization.shared.language, water: water, selection: $selection, open: open, download: { files.download($0, to: downloads) },
+            entries: files.entries, language: Localization.shared.language, water: water, theme: Themes.current.id, selection: $selection, open: open, download: { files.download($0, to: downloads) },
             fulfil: { try await files.download($0, exactlyTo: $1) }, peek: { files.prefetch($0) }, menu: menu
         )
         .opacity(files.destination == nil ? 1 : 0.3)
@@ -168,7 +166,7 @@ struct FilesPanel: View {
             Button { chooseFiles() } label: { Label(tr("上传"), systemImage: "arrow.up") }
                 .buttonStyle(.secondary).disabled(files.path.isEmpty || files.destination != nil).accessibilityIdentifier("files.upload")
             Button { files.download(selected, to: downloads) } label: { Label(tr("下载"), systemImage: "arrow.down") }
-                .buttonStyle(JellyButton(tier: selection.isEmpty ? .secondary : .primary)).disabled(selection.isEmpty).accessibilityIdentifier("files.download")
+                .buttonStyle(ThemeButton(tier: selection.isEmpty ? .secondary : .primary)).disabled(selection.isEmpty).accessibilityIdentifier("files.download")
             Spacer()
             Text(selection.isEmpty ? tr("{0} 项", files.entries.count) : tr("选中 {0} 项", selection.count))
                 .font(Typeface.figure(11, .regular)).foregroundStyle(Palette.inkFaint)

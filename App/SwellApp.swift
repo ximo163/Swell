@@ -15,8 +15,6 @@ struct SwellApp: App {
                 .environment(workspace)
                 .environment(ui)
                 .environment(delegate.terminals)
-                // 侧栏变宽时窗口也要宽一点，标题栏才放得下。
-                .frame(minWidth: workspace.library.isSidebarWide ? 880 : 760, minHeight: 480)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1080, height: 700)
@@ -109,6 +107,13 @@ struct Menus: Commands {
             Button(tr("端口转发")) { ui.toggle(.forwards) }.keyboardShortcut("l", modifiers: [.command, .shift])
                 .disabled(session == nil)
             Button(tr("健康状态")) { ui.toggle(.health) }.keyboardShortcut("i", modifiers: [.command, .shift]).disabled(session == nil)
+            Divider()
+            Menu(tr("主题")) {
+                ForEach(Themes.all, id: \.id) { theme in
+                    Toggle(theme.title, isOn: Binding(get: { Themes.current.id == theme.id }, set: { _ in Reveal.use(theme.id, in: workspace.library) }))
+                }
+            }
+            .disabled(workspace.library.state != .ready)
             Divider()
             Button(tr("放大文字")) { workspace.library.setFontSize(workspace.library.fontSize + 1) }.keyboardShortcut("+")
             Button(tr("缩小文字")) { workspace.library.setFontSize(workspace.library.fontSize - 1) }.keyboardShortcut("-")

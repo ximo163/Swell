@@ -55,10 +55,9 @@ struct Bubble<Content: View>: View {
 }
 
 /// 居中的卡片。从下面弹上来，落定前晃一下。
-struct CardOverlay<Content: View>: View {
-    var width: CGFloat = 440
-    var onDismiss: () -> Void
-    @ViewBuilder var content: Content
+struct StreamCard: View {
+    let width: CGFloat
+    let content: AnyView
     @State private var scaleX: CGFloat = 0.72
     @State private var scaleY: CGFloat = 0.5
     @Environment(\.accessibilityReduceMotion) private var still
@@ -82,12 +81,9 @@ struct CardOverlay<Content: View>: View {
                 .scaleEffect(x: still ? 1 : scaleX, y: still ? 1 : scaleY, anchor: .bottom)
                 .padding(24)
         }
-        .onExitCommand(perform: onDismiss)
         .onAppear {
             withAnimation(Motion.bubbleX) { scaleX = 1 }
             withAnimation(Motion.bubbleY) { scaleY = 1 }
         }
-        .transition(.opacity.animation(.easeOut(duration: 0.12)))
-        .accessibilityAddTraits(.isModal)
     }
 }

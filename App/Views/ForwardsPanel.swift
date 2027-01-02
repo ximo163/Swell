@@ -89,7 +89,8 @@ struct ForwardsPanel: View {
     private var draft: Binding<ForwardDraft> {
         Binding(get: { ui.forwardDrafts[server.id] ?? ForwardDraft() }, set: { value in
             // 表单收起时，正在输入的框会再写一次值；那时已经不在编辑了，写进去会把表单又打开。
-            guard isEditing || server.forwards.isEmpty else { return }
+            // 规则要现查：手上的 `server` 可能还是加之前的那份。
+            guard isEditing || workspace.library.server(server.id)?.forwards.isEmpty == true else { return }
             ui.forwardDrafts[server.id] = value
         })
     }
@@ -211,13 +212,13 @@ private struct ForwardRow: View {
                     Button(action: remove) { Image(systemName: "trash").font(.system(size: 11)) }
                         .buttonStyle(.quiet).help(tr("删除")).accessibilityLabel(tr("删除"))
                 }
-                Toggle("", isOn: Binding(get: { rule.enabled }, set: toggle)).toggleStyle(JellyToggle())
+                Toggle("", isOn: Binding(get: { rule.enabled }, set: toggle)).toggleStyle(ThemeToggle())
                     .accessibilityLabel(rule.source).accessibilityIdentifier("forward.\(rule.listenPort)")
             }
             trouble.padding(.leading, 30)
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.ink.opacity(isHovering ? 0.09 : 0.045)) }
+        .background { RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(Palette.ink.opacity(isHovering ? 0.09 : 0.045)) }
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
         .animation(Motion.settle, value: isHovering)
@@ -270,7 +271,7 @@ private struct Explanation<Actions: View>: View {
                     .buttonStyle(.quiet).help(tr("复制")).accessibilityLabel(tr("复制"))
                 }
                 .padding(.leading, 10).padding(.vertical, 2)
-                .background { RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.well) }
+                .background { RoundedRectangle(cornerRadius: Radius.tile, style: .continuous).fill(Palette.well) }
             }
             actions.padding(.top, 2).padding(.bottom, 4)
         }

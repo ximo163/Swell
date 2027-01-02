@@ -40,7 +40,7 @@ jobs:
   # 整个 App：编译、启动、连接、截图。
   app:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
@@ -109,8 +109,14 @@ jobs:
         timeout-minutes: 8
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash scripts/ui-test.sh test6FoldersAndOptions
+      - name: 三个主题（录屏）
+        timeout-minutes: 10
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          defaults write com.apple.universalaccess reduceMotion -bool false
+          SECONDS_TO_RECORD=150 bash scripts/record.sh build/shots/themes.mov bash scripts/ui-test.sh test8Themes
       - name: 空闲时的开销
-        timeout-minutes: 8
+        timeout-minutes: 14
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           # 动画开着量，和用户平时用的一样。

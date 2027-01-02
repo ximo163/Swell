@@ -7,6 +7,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     /// 终端的深浅。`app` 是和界面一致。
     public enum TerminalLook: String, Codable, CaseIterable, Sendable { case app, light, dark }
 
+    /// 界面主题的编号，有哪些由界面决定。
+    public var theme = "mac"
     public var look = Look.system
     public var terminalLook = TerminalLook.app
     /// 终端配色的编号，有哪些由界面决定；不认识的编号按默认显示。
@@ -24,13 +26,19 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var autoHidesPanels = true
     /// 侧栏用带名字的宽列表。没选过时为 nil：有文件夹就宽，没有就窄。
     public var widensSidebar: Bool?
+    /// 收起侧栏。给没有宽窄之分、只有收放的主题用。
+    public var hidesSidebar = false
 
     public init() {}
+
+    /// 主题功能出现之前就在用的人，界面保持原来的样子。
+    static let original = "stream"
 
     /// 逐项读，缺了或者看不懂就用默认值：以后加选项，旧配置也照样打得开。
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         func read<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? values.decode(T.self, forKey: key)) ?? fallback }
+        theme = read(.theme, Self.original)
         look = read(.look, .system)
         terminalLook = read(.terminalLook, .app)
         lightScheme = read(.lightScheme, "")
@@ -41,5 +49,6 @@ public struct Preferences: Codable, Equatable, Sendable {
         blinksCursor = read(.blinksCursor, false)
         autoHidesPanels = read(.autoHidesPanels, true)
         widensSidebar = try? values.decode(Bool.self, forKey: .widensSidebar)
+        hidesSidebar = read(.hidesSidebar, false)
     }
 }

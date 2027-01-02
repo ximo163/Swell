@@ -504,7 +504,7 @@ private struct FluidSession: View {
         }
         .padding(3)
         .background { Capsule().fill(Palette.ink.opacity(0.055)) }
-        .animation(Motion.layout, value: panel)
+        .animation(FluidTheme.slide, value: panel)
     }
 
     /// 抽屉从右边推进来。已经开着时换一个，只有里面的内容横着滑，抽屉自己变大变小。

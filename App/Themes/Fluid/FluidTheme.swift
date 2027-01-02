@@ -27,8 +27,11 @@ struct FluidTheme: Theme {
 
     /// 快起慢停，几乎不冲过头；随时可以被下一个动作接走。
     static let glide = Animation.spring(response: 0.38, dampingFraction: 0.86)
-    /// 收起和展开：和 `glide` 一样的手感，快一些，一天要点很多次。
-    static let fold = Animation.spring(response: 0.28, dampingFraction: 0.86)
+    /// 和 `glide` 形状一样（相差不到 2%），但到点就停。弹簧的末尾还有零点几秒看不出来的微动，
+    /// 那段时间也在一帧帧重画，反复点的地方不能用。
+    static let slide = Animation.timingCurve(0.25, 0.1, 0.2, 1, duration: 0.34)
+    /// 收起和展开：同样的手感，快一些，一天要点很多次。
+    static let fold = Animation.timingCurve(0.25, 0.1, 0.2, 1, duration: 0.25)
     /// 小东西松手时弹一下。
     static let pop = Animation.spring(response: 0.3, dampingFraction: 0.58)
     private static let motion = Moves(

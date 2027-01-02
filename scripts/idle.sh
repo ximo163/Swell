@@ -41,4 +41,6 @@ for theme in mac fluid stream; do
 done
 # 正常是 5% 上下。超过 20% 说明又有东西在一直重画。
 grep -oE 'Swell [0-9]+' build/idle.txt | awk '$2 > 20 { bad = 1 } END { exit bad }' || { echo "空闲时占用太高"; status=1; }
+# 刚连上的那一会儿系统自己会写几十 KB（窗口状态之类），不操作时不该有更多。
+grep -oE '写盘 [0-9]+' build/idle.txt | awk '$2 > 200 { bad = 1 } END { exit bad }' || { echo "空闲时在写盘"; status=1; }
 exit $status

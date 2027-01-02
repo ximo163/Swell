@@ -497,7 +497,7 @@ final class SwellUITests: XCTestCase {
                 shoot("\(number + 1 + offset)-\(theme)-\(panel)")
                 if panel == "forwards" {
                     // 光标还在备注里就保存，输入框收走后不能留下焦点框。
-                    element("forward.23456").hover()
+                    element("forward.23456").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).hover()
                     wait("forward.edit.23456").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
                     wait("forward.note").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
                     app.typeText("a")

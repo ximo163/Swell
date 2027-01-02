@@ -1,34 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bank" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#F3F7F4"/>
-      <stop offset="1" stop-color="#C9DDD5"/>
-    </linearGradient>
     <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#7FD0C6"/>
-      <stop offset=".55" stop-color="#22918A"/>
-      <stop offset="1" stop-color="#0B5A5B"/>
+      <stop offset="0" stop-color="#8FDDFF"/>
+      <stop offset=".5" stop-color="#3DABFB"/>
+      <stop offset="1" stop-color="#1874EF"/>
+    </linearGradient>
+    <linearGradient id="stream" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E4F5FF"/>
     </linearGradient>
     <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
   </defs>
   <g clip-path="url(#tile)">
-    <rect x="100" y="100" width="824" height="824" fill="url(#bank)"/>
-    <!-- 溪水：远处窄，近处宽，弯成一个 S -->
-    <path fill="url(#water)" d="M642 100
-      C 690 210, 470 262, 404 352
-      C 326 458, 512 506, 604 590
-      C 716 694, 560 800, 268 924
-      L 900 924
-      C 930 760, 872 612, 742 520
-      C 640 448, 540 424, 580 356
-      C 626 282, 772 236, 726 100 Z"/>
-    <!-- 顺流的两道波光 -->
-    <g fill="none" stroke="#fff" stroke-linecap="round">
-      <path stroke-opacity=".85" stroke-width="20" d="M508 398 C 510 470, 640 498, 716 588"/>
-      <path stroke-opacity=".5" stroke-width="26" d="M786 700 C 800 762, 766 812, 712 850"/>
-    </g>
-    <!-- 溪边一颗卵石 -->
-    <ellipse cx="330" cy="652" rx="82" ry="54" fill="#17393C"/>
-    <ellipse cx="312" cy="636" rx="34" ry="13" fill="#fff" fill-opacity=".22"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#water)"/>
+    <!-- 溪流：源头细，流到眼前变宽，弯成一个 S -->
+    <path fill="url(#stream)" d="M640 216
+      C 664 330, 372 318, 372 446
+      C 372 566, 622 548, 622 664
+      C 622 776, 400 800, 292 930
+      L 652 930
+      C 716 850, 802 784, 802 652
+      C 802 492, 510 538, 510 438
+      C 510 366, 712 336, 640 216 Z"/>
   </g>
 </svg>

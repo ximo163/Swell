@@ -541,6 +541,22 @@ final class FolderTests: XCTestCase {
 }
 
 final class TransferTests: XCTestCase {
+    /// 一次拖进来很多文件，不能每传完一个就把整份清单重写一遍：开始记一次，结束记一次。
+    @MainActor
+    func testManyFilesAreRecordedOnlyTwice() async throws {
+        let records = Locked([Int]())
+        let queue = TransferQueue(
+            client: {
+                try await Task.sleep(for: .milliseconds(20))
+                throw SFTPError.local("不用真的传")
+            }, record: { tickets in records.with { $0.append(tickets.count) } })
+        for index in 0..<100 { queue.upload(URL(fileURLWithPath: "/nowhere/\(index)"), to: "/\(index)") {} }
+        while !queue.active.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertLessThanOrEqual(records.with { $0.count }, 2)
+        XCTAssertGreaterThanOrEqual(records.with { $0.count }, 1)
+    }
+
     /// 不能把服务器的磁盘写满。
     func testKeepsRoomOnTheServer() {
         let gb = Int64(1) << 30

@@ -64,7 +64,7 @@ public final class TransferQueue {
     @ObservationIgnored private var discards: [UUID: Locked<Bool>] = [:]
     /// 因为断线停下的，连上之后自动接着传。用户自己暂停的不算。
     @ObservationIgnored private var interrupted: Set<UUID> = []
-    @ObservationIgnored private var recording: Task<Void, Never>?
+    @ObservationIgnored private var recording: (task: Task<Void, Never>, isSoon: Bool)?
 
     init(client: @escaping () async throws -> SFTPClient, unfinished: [TransferTicket] = [], record: @escaping ([TransferTicket]) -> Void = { _ in }) {
         self.client = client
@@ -170,8 +170,9 @@ public final class TransferQueue {
                 guard let self else { return }
                 self.tasks[item.id] = nil
                 self.jobs[item.id]?.finished()
-                self.save()
                 self.startNext()
+                // 后面还有的话不急着记：清单里多几个已经传完的没关系，续传时会认出来。
+                self.save(soon: self.active.isEmpty)
             }
         }
     }
@@ -248,14 +249,21 @@ public final class TransferQueue {
     }
 
     /// 把没传完的记下来。一次拖进来几百个文件时，攒一下只写一次盘。
-    private func save() {
-        guard recording == nil else { return }
-        recording = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(300))
-            guard let self else { return }
+    ///
+    /// 每次都要重写整份清单，所以一个接一个传完时隔 5 秒才写一次。以前每 0.3 秒一次，
+    /// 一次拖进来两千个文件，清单有 500 KB，传完要多写几十 MB。
+    private func save(soon: Bool = true) {
+        if let recording {
+            guard soon, !recording.isSoon else { return }
+            recording.task.cancel()
+        }
+        let task = Task { [weak self] in
+            try? await Task.sleep(for: soon ? .milliseconds(300) : .seconds(5))
+            guard !Task.isCancelled, let self else { return }
             self.recording = nil
             self.record(self.items.filter { $0.isActive || $0.canResume }.map(\.ticket))
         }
+        recording = (task, soon)
     }
 }
 

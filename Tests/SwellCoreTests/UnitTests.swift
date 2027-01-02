@@ -402,7 +402,7 @@ final class PreferencesTests: XCTestCase {
         XCTAssertFalse(options.showsAddress)
         XCTAssertFalse(options.blinksCursor)
         XCTAssertEqual(options.theme, "mac")
-        XCTAssertTrue(options.hoversAddress && options.rightClickCopies && options.autoHidesPanels)
+        XCTAssertTrue(options.hoversAddress && options.rightClickCopies && options.autoHidesPanels && options.animates)
         XCTAssertEqual(options.look, .system)
         XCTAssertEqual(options.terminalLook, .app)
     }
@@ -423,6 +423,7 @@ final class PreferencesTests: XCTestCase {
     func testOldUsersKeepTheirLook() async throws {
         let before = try JSONDecoder().decode(Preferences.self, from: Data(#"{"look":"dark"}"#.utf8))
         XCTAssertEqual(before.theme, "stream")
+        XCTAssertTrue(before.animates, "没有这个选项的旧配置，动画照常播")
 
         for (servers, theme) in [([Server(address: "a")], "stream"), ([], "mac")] {
             let config = Locked(SwellConfig())
@@ -502,10 +503,34 @@ final class FolderTests: XCTestCase {
         library.removeFolder(production.id)
         XCTAssertEqual(outline(), ["[公司]", "-网关", "-缓存", "-数据库", "家里"])
         library.move(cache.id, into: nil)
+        library.finishSaving()
 
         let again = ServerLibrary(storage: ConfigStorage(load: { [saved] in saved.with { $0 } }, save: { _ in }, setAside: { URL(fileURLWithPath: "/") }))
         await again.load()
         XCTAssertEqual(again.outline, library.outline, "存下来再读要一样")
+    }
+
+    /// 写盘慢的时候，改动不能等它；连着改很多次，最后存下的是最后一次的。
+    func testSavingDoesNotBlock() async {
+        let saved = Locked(SwellConfig()), times = Locked(0)
+        let slow = ServerLibrary(storage: ConfigStorage(
+            load: { SwellConfig() },
+            save: { new in
+                Thread.sleep(forTimeInterval: 0.1)
+                saved.with { $0 = new }
+                times.with { $0 += 1 }
+            }, setAside: { URL(fileURLWithPath: "/") }))
+        await slow.load()
+        let began = Date()
+        for size in 10...28 { slow.setFontSize(Double(size)) }
+        XCTAssertLessThan(Date().timeIntervalSince(began), 0.1)
+        slow.finishSaving()
+        XCTAssertEqual(saved.with { $0.fontSize }, 28)
+        XCTAssertLessThanOrEqual(times.with { $0 }, 3)
+        let before = times.with { $0 }
+        slow.setFontSize(28)
+        slow.finishSaving()
+        XCTAssertEqual(times.with { $0 }, before, "内容没变就不写")
     }
 
     /// 所在的文件夹不见了，服务器要回到最外层，不能跟着消失。

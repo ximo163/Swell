@@ -76,6 +76,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(tr("换主题不只是换颜色，布局、按钮和动画都会跟着换。连接不会断开。")).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 14) { ForEach(Themes.all, id: \.id) { ThemeCard(theme: $0, library: library) } }
+            Toggle(tr("动画"), isOn: option(\.animates)).accessibilityIdentifier("animates")
         }
         .padding(20)
     }

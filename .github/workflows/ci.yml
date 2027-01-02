@@ -114,7 +114,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           defaults write com.apple.universalaccess reduceMotion -bool false
-          SECONDS_TO_RECORD=150 bash scripts/record.sh build/shots/themes.mov bash scripts/ui-test.sh test8Themes
+          SECONDS_TO_RECORD=180 bash scripts/record.sh build/shots/themes.mov bash scripts/ui-test.sh test8Themes
       - name: 空闲时的开销
         timeout-minutes: 14
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -122,6 +122,12 @@ jobs:
           # 动画开着量，和用户平时用的一样。
           defaults write com.apple.universalaccess reduceMotion -bool false
           bash scripts/idle.sh
+      - name: 反复点击时的开销
+        timeout-minutes: 12
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          defaults write com.apple.universalaccess reduceMotion -bool false
+          bash scripts/toggle.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

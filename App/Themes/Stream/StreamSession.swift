@@ -8,6 +8,7 @@ struct StreamSession: View {
     @Environment(Workspace.self) private var workspace
     @Environment(UIState.self) private var ui
     @Environment(\.colorScheme) private var scheme
+    @State private var room: CGFloat = 0
 
     var body: some View {
         SessionScaffold(server: server, session: session) { isDropping in
@@ -15,9 +16,8 @@ struct StreamSession: View {
                 // 悬停的地址要盖在终端上面。
                 StreamBar(server: server, session: session).zIndex(1)
                 terminal
-                    .overlay(alignment: .topTrailing) { panel }
+                    .overlay { panel }
                     .sessionNotes(server, session, isDropping: isDropping)
-                    .animation(Motion.layout, value: ui.panel)
             }
         }
     }
@@ -31,21 +31,38 @@ struct StreamSession: View {
             .background { shape.fill(.black).shadow(color: .black.opacity(0.22), radius: 14, y: 6) }
     }
 
-    @ViewBuilder private var panel: some View {
-        if let panel = ui.panel, session.phase == .connected {
-            // 锚点对着标题栏上打开它的那个按钮。
-            let (anchor, width): (CGFloat, CGFloat) =
-                switch panel {
-                case .files: (0.90, 392)
-                case .forwards: (0.68, 384)
-                case .health: (0.45, 350)
-                }
-            Bubble(anchor: UnitPoint(x: anchor, y: 0)) { PanelContent(panel: panel, server: server, session: session).frame(width: width) }
-                .background { if panel.hidesOnOutsideClick(workspace.library.preferences) { OutsideClick { ui.panel = nil } } }
-                .padding(10)
-                .onExitCommand { ui.panel = nil }
-                .id(panel)
+    /// 从按钮里冒出来，盖在终端上面，不挤压终端。
+    /// 横向先弹到位，纵向软一点、晚半拍，所以先宽后长，晃一下才停。
+    private var panel: some View {
+        let panel = session.phase == .connected ? ui.panel : nil
+        // 锚点对着标题栏上打开它的那个按钮。
+        let (anchor, width): (CGFloat, CGFloat) =
+            switch panel {
+            case .files, nil: (0.90, 392)
+            case .forwards: (0.68, 384)
+            case .health: (0.45, 350)
+            }
+        let margin: CGFloat = 10
+        let start = CGPoint(x: room - margin - width * (1 - anchor), y: margin)
+        return LayerPanel(
+            shown: panel.map { AnyHashable($0) },
+            motion: PanelMotion(
+                // 高度起点高一些：整块面板冲过头太多会跑出窗口。
+                enter: .init(
+                    pose: { _ in .scaled(0.45, 0.7, around: start) }, x: .spring(stiffness: 230, ratio: 0.46),
+                    y: .spring(stiffness: 190, ratio: 0.5), opacity: .easeOut(0.1)),
+                leave: .init(
+                    pose: { .scaled(0.4, 0.4, around: CGPoint(x: $0.minX + $0.width * anchor, y: $0.minY)) }, x: .easeIn(0.13),
+                    y: .easeIn(0.13), opacity: .easeIn(0.13))),
+            insets: EdgeInsets(top: margin, leading: margin, bottom: margin, trailing: margin)
+        ) {
+            if let panel {
+                Bubble { PanelContent(panel: panel, server: server, session: session).frame(width: width) }
+                    .background { if panel.hidesOnOutsideClick(workspace.library.preferences) { OutsideClick { ui.panel = nil } } }
+                    .onExitCommand { ui.panel = nil }
+            }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
     }
 }
 

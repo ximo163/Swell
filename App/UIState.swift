@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import SwellCore
+import SwiftUI
 
 /// 只属于界面的状态：哪个面板开着、正在编辑谁。和连接、文件这些逻辑无关。
 @MainActor @Observable
@@ -26,10 +27,18 @@ final class UIState {
     var editing: Server?
     var confirmation: Confirmation?
     var naming: FolderNaming?
+    /// 正要删掉的那一行。列表据此给它单独的退场。
+    private(set) var leaving: UUID?
     /// 每台服务器正在填的转发规则；没有在填就没有。
     var forwardDrafts: [UUID: ForwardDraft] = [:]
 
     func toggle(_ target: Panel) { panel = panel == target ? nil : target }
+
+    /// 退场用的是这一行最后一次画时的样子，所以先记下是谁，下一拍再删。
+    func remove(_ id: UUID, _ perform: @escaping @MainActor () -> Void) {
+        leaving = id
+        DispatchQueue.main.async { withAnimation(Motion.bubbleY) { perform() } }
+    }
 }
 
 extension Workspace {

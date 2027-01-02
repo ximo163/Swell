@@ -34,7 +34,7 @@ struct FluidPager<Item: Hashable, Content: View>: View {
     @ViewBuilder let content: (Item) -> Content
     @State private var shown: Item
     @State private var isForward = true
-    @Environment(\.accessibilityReduceMotion) private var still
+    private var still: Bool { Motion.isStill }
 
     init(item: Item, axis: Axis, order: @escaping (Item) -> Int, @ViewBuilder content: @escaping (Item) -> Content) {
         self.item = item
@@ -90,23 +90,32 @@ private struct FluidList: View {
             .padding(.trailing, 10).frame(height: 44)
             if isWide { search.padding(.horizontal, 10).padding(.bottom, 6) }
             ScrollView {
-                VStack(spacing: 2) {
+                // 两份列表整份互换，不带过场：打字时结果要立刻出来。
+                // 各包一层，里面每行自己的退场就不会跟着播，否则旧的行会拖着影子。
+                Group {
                     if isWide, !query.isEmpty {
                         let found = library.search(query)
-                        ForEach(found) { FluidRow(server: $0, session: workspace.session($0.id), depth: 0, isWide: true, place: library.path(of: $0.folderID), space: space) }
-                        if found.isEmpty { Text(tr("没有找到")).foregroundStyle(Palette.inkSoft).padding(.top, 24) }
-                    } else {
-                        ForEach(library.outline) { row in
-                            line(row).transition(.asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: leaving(row)))
+                        VStack(spacing: 2) {
+                            ForEach(found) { FluidRow(server: $0, session: workspace.session($0.id), depth: 0, isWide: true, place: library.path(of: $0.folderID), space: space) }
+                            if found.isEmpty { Text(tr("没有找到")).foregroundStyle(Palette.inkSoft).padding(.top, 24) }
                         }
+                        .transition(.identity)
+                    } else {
+                        VStack(spacing: 2) {
+                            ForEach(library.outline) { row in
+                                line(row).transition(.asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: leaving(row)))
+                            }
+                        }
+                        .transition(.identity)
                     }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(maxWidth: .infinity)
-                .animation(Motion.layout, value: library.outline.map(\.id))
+                .animation(FluidTheme.fold, value: library.outline.map(\.id))
                 .animation(Motion.layout, value: workspace.selection)
             }
             .scrollIndicators(.never)
+            .sidebarMenu()
             .dropDestination(for: String.self) { items, _ in library.drop(items, into: nil) }
             bottom
         }
@@ -114,11 +123,10 @@ private struct FluidList: View {
         .onChange(of: isWide) { query = "" }
     }
 
-    /// 真的删掉了才散成碎屑；只是收进文件夹的，轻轻退开就好。
+    /// 真的删掉了才散成碎屑；只是收进文件夹的，马上让开。
     private func leaving(_ row: OutlineRow) -> AnyTransition {
-        let isDeleted = { [library] in library.server(row.id) == nil && library.folder(row.id) == nil }
-        return .modifier(active: Dissolve(progress: 1, isDeleted: isDeleted), identity: Dissolve(progress: 0, isDeleted: isDeleted))
-            .animation(.linear(duration: 0.9))
+        guard row.id == ui.leaving else { return .opacity.animation(.linear(duration: 0.18)) }
+        return .modifier(active: Dissolve(progress: 1), identity: Dissolve(progress: 0)).animation(.linear(duration: 0.9))
     }
 
     private var create: some View {
@@ -196,7 +204,7 @@ private struct FluidFolder: View {
         let count = library.allServers(in: folder.id).count
         let amount = tr("{0} 台", count)
         let isOpen = folder.isCollapsed != true
-        Button { withAnimation(Motion.layout) { library.toggle(folder) } } label: {
+        Button { withAnimation(FluidTheme.fold) { library.toggle(folder) } } label: {
             HStack(spacing: 7) {
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(isOpen ? 90 : 0))
                 Text(folder.name).font(Typeface.title(12)).lineLimit(1).truncationMode(.middle)
@@ -241,6 +249,7 @@ private struct FluidRow: View {
                         Text(place.isEmpty ? session.phase.title : place).font(.system(size: 11.5)).foregroundStyle(Palette.inkSoft).lineLimit(1)
                     }
                     Spacer(minLength: 4)
+                    if !isHovering { TerminalCount(session: session) }
                     if let mark = session.mark, !isHovering {
                         Image(systemName: mark.symbol).font(.system(size: 9, weight: .heavy)).foregroundStyle(Palette.onStatus)
                             .frame(width: 19, height: 19).background { Circle().fill(mark.color) }
@@ -292,8 +301,7 @@ private struct FluidRow: View {
 /// 从左到右一格一格碎开，往右上方飘走。
 private struct Dissolve: ViewModifier, Animatable {
     var progress: Double
-    let isDeleted: () -> Bool
-    @Environment(\.accessibilityReduceMotion) private var still
+    private var still: Bool { Motion.isStill }
 
     var animatableData: Double {
         get { progress }
@@ -303,7 +311,7 @@ private struct Dissolve: ViewModifier, Animatable {
     private static let spill: CGFloat = 50
 
     func body(content: Content) -> some View {
-        let scatters = progress > 0 && !still && isDeleted()
+        let scatters = progress > 0 && !still
         content
             .opacity(scatters ? 0 : max(1 - progress * 5, 0))
             // 原来那行要立刻让位给碎屑，不能跟着一起慢慢淡出。
@@ -496,24 +504,31 @@ private struct FluidSession: View {
         }
         .padding(3)
         .background { Capsule().fill(Palette.ink.opacity(0.055)) }
-        .animation(Motion.layout, value: panel)
+        .animation(FluidTheme.slide, value: panel)
     }
 
     /// 抽屉从右边推进来。已经开着时换一个，只有里面的内容横着滑，抽屉自己变大变小。
     private var drawer: some View {
-        ZStack(alignment: .topTrailing) {
+        // 和 `FluidTheme.glide` 是同一条弹簧。
+        let glide = PanelCurve.spring(response: 0.38, dampingFraction: 0.86)
+        func leg(_ distance: @escaping (CGRect) -> CGFloat) -> PanelMotion.Leg {
+            .init(pose: { PanelPose(x: distance($0), opacity: 0) }, x: glide, y: glide, opacity: glide)
+        }
+        let margin: CGFloat = 12
+        return LayerPanel(
+            shown: panel.map { _ in "drawer" },
+            motion: PanelMotion(enter: leg { _ in FluidDrawer.width(panel) + margin * 2 }, leave: leg { $0.width + margin * 2 }),
+            insets: EdgeInsets(top: margin, leading: margin, bottom: margin, trailing: margin), clips: true
+        ) {
             if let panel {
                 let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
                 FluidDrawer(panel: panel, server: server, session: session)
                     .clipShape(shape)
                     .background { shape.fill(Palette.card).shadow(color: .black.opacity(0.22), radius: 22, y: 8) }
                     .background { if panel.hidesOnOutsideClick(workspace.library.preferences) { OutsideClick { ui.panel = nil } } }
-                    .padding(12)
                     .onExitCommand { ui.panel = nil }
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .animation(Motion.layout, value: panel)
     }
 }
 
@@ -524,7 +539,7 @@ private struct FluidDrawer: View {
     let session: Session
     @State private var shown: UIState.Panel
     @State private var isForward = true
-    @Environment(\.accessibilityReduceMotion) private var still
+    private var still: Bool { Motion.isStill }
 
     init(panel: UIState.Panel, server: Server, session: Session) {
         self.panel = panel
@@ -534,13 +549,14 @@ private struct FluidDrawer: View {
     }
 
     private static let order: [UIState.Panel] = [.health, .forwards, .files]
+    static func width(_ panel: UIState.Panel?) -> CGFloat { panel == .health ? 340 : 388 }
 
     var body: some View {
         ZStack(alignment: .top) {
             PanelContent(panel: shown, server: server, session: session).id(shown)
                 .transition(.asymmetric(insertion: shift(isForward ? 1 : -1), removal: shift(isForward ? -1 : 1)))
         }
-        .frame(width: shown == .health ? 340 : 388)
+        .frame(width: Self.width(shown))
         .onChange(of: panel) { old, new in
             isForward = (Self.order.firstIndex(of: new) ?? 0) > (Self.order.firstIndex(of: old) ?? 0)
             DispatchQueue.main.async { withAnimation(Motion.layout) { shown = new } }

@@ -32,7 +32,7 @@ struct JellyButton: ButtonStyle {
         @State private var isHovering = false
         @Environment(\.water) private var water
         @Environment(\.isEnabled) private var isEnabled
-        @Environment(\.accessibilityReduceMotion) private var still
+        private var still: Bool { Motion.isStill }
 
         private var isFilled: Bool { style.tier == .primary || style.isOn }
         private var depth: CGFloat { style.tier == .quiet && !style.isOn ? 0 : style.size.depth }

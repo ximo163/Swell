@@ -9,6 +9,8 @@ public struct Preferences: Codable, Equatable, Sendable {
 
     /// 界面主题的编号，有哪些由界面决定。
     public var theme = "mac"
+    /// 播放主题的动画。
+    public var animates = true
     public var look = Look.system
     public var terminalLook = TerminalLook.app
     /// 终端配色的编号，有哪些由界面决定；不认识的编号按默认显示。
@@ -39,6 +41,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         func read<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? values.decode(T.self, forKey: key)) ?? fallback }
         theme = read(.theme, Self.original)
+        animates = read(.animates, true)
         look = read(.look, .system)
         terminalLook = read(.terminalLook, .app)
         lightScheme = read(.lightScheme, "")

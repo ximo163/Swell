@@ -12,6 +12,12 @@ struct ServerMenu: View {
     @Environment(UIState.self) private var ui
 
     var body: some View {
+        if session.phase == .connected {
+            Button(tr("新终端")) {
+                workspace.selection = server.id
+                session.newTerminal()
+            }
+        }
         if session.isLive {
             Button(tr("断开连接")) { session.disconnect() }
         } else {
@@ -41,6 +47,23 @@ struct ServerMenu: View {
     }
 }
 
+/// 在服务器列表的空白处按右键。
+private struct SidebarMenu: ViewModifier {
+    @Environment(Workspace.self) private var workspace
+    @Environment(UIState.self) private var ui
+
+    func body(content: Content) -> some View {
+        content.contentShape(Rectangle()).contextMenu {
+            Button(tr("新建服务器")) { ui.newServer(in: workspace) }
+            Button(tr("新建文件夹")) { ui.naming = .init() }
+        }
+    }
+}
+
+extension View {
+    func sidebarMenu() -> some View { modifier(SidebarMenu()) }
+}
+
 struct FolderMenu: View {
     let folder: SwellCore.Folder
     @Environment(Workspace.self) private var workspace
@@ -62,7 +85,7 @@ struct FolderMenu: View {
         Button(tr("删除…"), role: .destructive) {
             ui.confirmation = .init(
                 title: tr("删除文件夹「{0}」？", folder.name), message: tr("里面的服务器不会删掉，会移到上一层。"), action: tr("删除")
-            ) { library.removeFolder(folder.id) }
+            ) { [ui, library] in ui.remove(folder.id) { library.removeFolder(folder.id) } }
         }
     }
 }
@@ -197,7 +220,22 @@ extension UIState {
                 ? tr("保存的地址、密码和转发规则会一起删掉，不能恢复。")
                 : tr("{0} 正用它当跳板机，删掉后要重新选线路。", users.joined(separator: tr("、"))),
             action: tr("删除")
-        ) { withAnimation(Motion.bubbleY) { workspace.removeServer(server.id) } }
+        ) { [weak self] in self?.remove(server.id) { workspace.removeServer(server.id) } }
+    }
+}
+
+/// 同一台开了几个终端。只有一个时不写。
+struct TerminalCount: View {
+    let session: Session
+
+    var body: some View {
+        let count = session.terminals.count
+        if count > 1 {
+            Text("\(count)").font(Typeface.figure(10.5, .bold)).foregroundStyle(Palette.inkSoft)
+                .padding(.horizontal, 5).frame(minWidth: 17, minHeight: 16)
+                .background { Capsule().fill(Palette.ink.opacity(0.1)) }
+                .help(tr("{0} 个终端", count))
+        }
     }
 }
 

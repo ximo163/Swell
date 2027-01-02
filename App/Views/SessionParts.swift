@@ -106,15 +106,15 @@ private struct SessionNotes: ViewModifier {
             .overlay { if isDropping { dropHint } }
             .overlay(alignment: .bottom) { if showsCopied { copiedNote } }
             .animation(Motion.bubbleY, value: session.phase)
-            .task(id: pool.copies) {
-                guard pool.copies != noticed else { return }
-                noticed = pool.copies
+            // 只认出现之后发生的复制。次数是全 App 共用的，刚出现时拿它来比，以前复制过就会误报。
+            .onChange(of: pool.copies) { _, copies in noticed = copies }
+            .task(id: noticed) {
+                guard noticed > 0 else { return }
                 withAnimation(Motion.bubbleX) { showsCopied = true }
                 try? await Task.sleep(for: .seconds(1.2))
                 guard !Task.isCancelled else { return }
                 withAnimation(Motion.settle) { showsCopied = false }
             }
-            .onAppear { noticed = pool.copies }
     }
 
     private var copiedNote: some View {

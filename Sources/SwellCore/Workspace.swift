@@ -43,6 +43,7 @@ public final class Workspace {
     /// 退出前调用：关掉全部连接，清掉临时文件。
     public func shutDown() {
         for session in sessions.values { session.disconnect() }
+        library.finishSaving()
         runtime.shutDown()
     }
 }

@@ -58,7 +58,7 @@ struct JellySegments: View {
     @State private var start: CGFloat = 0
     @State private var end: CGFloat = 0
     @Environment(\.water) private var water
-    @Environment(\.accessibilityReduceMotion) private var still
+    private var still: Bool { Motion.isStill }
 
     private var step: CGFloat { 1 / CGFloat(titles.count) }
 
@@ -106,7 +106,7 @@ struct JellyToggle: ToggleStyle {
         @State private var start: CGFloat = 0
         @State private var end: CGFloat = 0
         @Environment(\.water) private var water
-        @Environment(\.accessibilityReduceMotion) private var still
+        private var still: Bool { Motion.isStill }
 
         private static let knob: CGFloat = 0.52
 

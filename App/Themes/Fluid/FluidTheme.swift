@@ -27,6 +27,11 @@ struct FluidTheme: Theme {
 
     /// 快起慢停，几乎不冲过头；随时可以被下一个动作接走。
     static let glide = Animation.spring(response: 0.38, dampingFraction: 0.86)
+    /// 和 `glide` 形状一样（相差不到 2%），但到点就停。弹簧的末尾还有零点几秒看不出来的微动，
+    /// 那段时间也在一帧帧重画，反复点的地方不能用。
+    static let slide = Animation.timingCurve(0.25, 0.1, 0.2, 1, duration: 0.34)
+    /// 收起和展开：同样的手感，快一些，一天要点很多次。
+    static let fold = Animation.timingCurve(0.25, 0.1, 0.2, 1, duration: 0.25)
     /// 小东西松手时弹一下。
     static let pop = Animation.spring(response: 0.3, dampingFraction: 0.58)
     private static let motion = Moves(
@@ -77,7 +82,7 @@ struct FluidTheme: Theme {
         AnyView(FluidSheet(width: width, content: content))
     }
     var cardTransition: AnyTransition {
-        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let still = Motion.isStill
         return .modifier(active: SheetSlide(away: 1, still: still), identity: SheetSlide(away: 0, still: still))
             .animation(still ? .easeOut(duration: 0.15) : .spring(response: 0.42, dampingFraction: 0.88))
     }
@@ -119,7 +124,7 @@ struct FluidPress: ButtonStyle {
     struct Press: ViewModifier {
         let isPressed: Bool
         let scale: CGFloat
-        @Environment(\.accessibilityReduceMotion) private var still
+        private var still: Bool { Motion.isStill }
 
         func body(content: Content) -> some View {
             content.scaleEffect(isPressed && !still ? scale : 1).opacity(isPressed ? 0.8 : 1)
@@ -311,8 +316,6 @@ struct FluidAvatar: View {
 private struct FluidGauges: View {
     let readings: [Reading]
     let tint: Tint
-    @State private var isDrawn = false
-    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -320,9 +323,9 @@ private struct FluidGauges: View {
                 let color = reading.level == .calm ? tint.colors.base : Palette.level(reading.level)
                 VStack(spacing: 4) {
                     ZStack {
-                        Circle().stroke(Palette.ink.opacity(0.08), lineWidth: 7)
-                        Circle().trim(from: 0, to: isDrawn || still ? reading.value ?? 0 : 0)
-                            .stroke(color, style: StrokeStyle(lineWidth: 7, lineCap: .round)).rotationEffect(.degrees(-90))
+                        LayerRing(
+                            value: reading.value ?? 0, color: color, track: Palette.ink.opacity(0.08), lineWidth: 7,
+                            curve: .spring(response: 0.6, dampingFraction: 0.85))
                         Text(Format.percent(reading.value)).font(Typeface.figure(16, .heavy))
                     }
                     .frame(width: 74, height: 74).padding(.bottom, 4)
@@ -333,7 +336,6 @@ private struct FluidGauges: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        .onAppear { withAnimation(Motion.fill) { isDrawn = true } }
     }
 }
 

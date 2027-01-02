@@ -26,6 +26,8 @@ struct MainView: View {
             // 搜索框不能一直占着键盘：选了一台，键盘就该交出来，连上后给终端。
             .onChange(of: workspace.selection) { Reveal.window?.makeFirstResponder(nil) }
             .onChange(of: options.theme, initial: true) { _, id in Themes.shared.use(id) }
+            .onChange(of: options.animates, initial: true) { _, animates in Themes.shared.animates = animates }
+            .followsMotionSetting()
             .onChange(of: options.look, initial: true) { old, look in
                 if old != look, theme.moves.revealsLook {
                     Reveal.run { NSApp.appearance = look.appearance }

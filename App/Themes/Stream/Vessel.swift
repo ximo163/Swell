@@ -40,7 +40,7 @@ struct Vessel: View {
     @State private var count: CGFloat = 0
     @State private var amount: CGFloat = 0
     @State private var isHovering = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    private var still: Bool { Motion.isStill }
     @Environment(\.controlActiveState) private var window
 
     var body: some View {
@@ -144,7 +144,7 @@ struct VesselButton: ButtonStyle {
         @State private var squash: CGFloat = 0
         @State private var count: CGFloat = 0
         @State private var amount: CGFloat = 0
-        @Environment(\.accessibilityReduceMotion) private var still
+        private var still: Bool { Motion.isStill }
 
         var body: some View {
             label

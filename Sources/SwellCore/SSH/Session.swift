@@ -136,6 +136,7 @@ public final class Session: Identifiable {
         attempt += 1
         tearDown()
         terminals = []
+        nextNumber = 1
         activeTerminal = nil
         phase = .idle
     }

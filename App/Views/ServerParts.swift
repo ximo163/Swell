@@ -85,7 +85,7 @@ struct FolderMenu: View {
         Button(tr("删除…"), role: .destructive) {
             ui.confirmation = .init(
                 title: tr("删除文件夹「{0}」？", folder.name), message: tr("里面的服务器不会删掉，会移到上一层。"), action: tr("删除")
-            ) { library.removeFolder(folder.id) }
+            ) { [ui, library] in ui.remove(folder.id) { library.removeFolder(folder.id) } }
         }
     }
 }
@@ -220,7 +220,7 @@ extension UIState {
                 ? tr("保存的地址、密码和转发规则会一起删掉，不能恢复。")
                 : tr("{0} 正用它当跳板机，删掉后要重新选线路。", users.joined(separator: tr("、"))),
             action: tr("删除")
-        ) { withAnimation(Motion.bubbleY) { workspace.removeServer(server.id) } }
+        ) { [weak self] in self?.remove(server.id) { workspace.removeServer(server.id) } }
     }
 }
 

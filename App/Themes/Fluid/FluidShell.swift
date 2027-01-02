@@ -103,7 +103,7 @@ private struct FluidList: View {
                     } else {
                         VStack(spacing: 2) {
                             ForEach(library.outline) { row in
-                                line(row).transition(.asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: leaving(row)))
+                                line(row).transition(.asymmetric(insertion: .opacity, removal: leaving(row)))
                             }
                         }
                         .transition(.identity)
@@ -111,7 +111,7 @@ private struct FluidList: View {
                 }
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(maxWidth: .infinity)
-                .animation(Motion.layout, value: library.outline.map(\.id))
+                .animation(FluidTheme.fold, value: library.outline.map(\.id))
                 .animation(Motion.layout, value: workspace.selection)
             }
             .scrollIndicators(.never)
@@ -123,11 +123,10 @@ private struct FluidList: View {
         .onChange(of: isWide) { query = "" }
     }
 
-    /// 真的删掉了才散成碎屑；只是收进文件夹的，轻轻退开就好。
+    /// 真的删掉了才散成碎屑；只是收进文件夹的，马上让开。
     private func leaving(_ row: OutlineRow) -> AnyTransition {
-        let isDeleted = { [library] in library.server(row.id) == nil && library.folder(row.id) == nil }
-        return .modifier(active: Dissolve(progress: 1, isDeleted: isDeleted), identity: Dissolve(progress: 0, isDeleted: isDeleted))
-            .animation(.linear(duration: 0.9))
+        guard row.id == ui.leaving else { return .opacity.animation(.easeOut(duration: 0.1)) }
+        return .modifier(active: Dissolve(progress: 1), identity: Dissolve(progress: 0)).animation(.linear(duration: 0.9))
     }
 
     private var create: some View {
@@ -205,7 +204,7 @@ private struct FluidFolder: View {
         let count = library.allServers(in: folder.id).count
         let amount = tr("{0} 台", count)
         let isOpen = folder.isCollapsed != true
-        Button { withAnimation(Motion.layout) { library.toggle(folder) } } label: {
+        Button { withAnimation(FluidTheme.fold) { library.toggle(folder) } } label: {
             HStack(spacing: 7) {
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(isOpen ? 90 : 0))
                 Text(folder.name).font(Typeface.title(12)).lineLimit(1).truncationMode(.middle)
@@ -302,7 +301,6 @@ private struct FluidRow: View {
 /// 从左到右一格一格碎开，往右上方飘走。
 private struct Dissolve: ViewModifier, Animatable {
     var progress: Double
-    let isDeleted: () -> Bool
     @Environment(\.accessibilityReduceMotion) private var still
 
     var animatableData: Double {
@@ -313,7 +311,7 @@ private struct Dissolve: ViewModifier, Animatable {
     private static let spill: CGFloat = 50
 
     func body(content: Content) -> some View {
-        let scatters = progress > 0 && !still && isDeleted()
+        let scatters = progress > 0 && !still
         content
             .opacity(scatters ? 0 : max(1 - progress * 5, 0))
             // 原来那行要立刻让位给碎屑，不能跟着一起慢慢淡出。

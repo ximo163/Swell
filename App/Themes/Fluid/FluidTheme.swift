@@ -27,6 +27,8 @@ struct FluidTheme: Theme {
 
     /// 快起慢停，几乎不冲过头；随时可以被下一个动作接走。
     static let glide = Animation.spring(response: 0.38, dampingFraction: 0.86)
+    /// 收起和展开：一天要点很多次，要干脆。
+    static let fold = Animation.spring(response: 0.22, dampingFraction: 0.95)
     /// 小东西松手时弹一下。
     static let pop = Animation.spring(response: 0.3, dampingFraction: 0.58)
     private static let motion = Moves(

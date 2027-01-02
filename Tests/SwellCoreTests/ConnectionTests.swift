@@ -152,6 +152,7 @@ final class ConnectionTests: XCTestCase {
         }
         let session = try await connect(server)
         XCTAssertTrue(asked.contains(.password(wasWrong: true)))
+        workspace.library.finishSaving()
         XCTAssertEqual(saved.with { $0.servers.first?.login.password }, password)
 
         session.disconnect()

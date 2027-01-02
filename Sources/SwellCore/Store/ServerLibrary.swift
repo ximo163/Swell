@@ -42,7 +42,39 @@ public enum OutlineRow: Identifiable, Equatable, Sendable {
     }
 }
 
-/// 已保存的服务器和文件夹，以及选项。每次修改立即写盘。
+/// 在后台按顺序写配置。读钥匙串、加密、写盘加起来要几十毫秒，放在主线程上，点一下文件夹都会卡。
+private final class ConfigWriter: Sendable {
+    private let storage: ConfigStorage
+    private let queue = DispatchQueue(label: "swell.config", qos: .userInitiated)
+    /// 还没写的那一份。来得比写得快时，只写最后一份。
+    private let waiting = Locked<SwellConfig?>(nil)
+
+    init(_ storage: ConfigStorage) { self.storage = storage }
+
+    func write(_ config: SwellConfig, done: @escaping @Sendable (Error?) -> Void) {
+        let isQueued = waiting.with { waiting in
+            defer { waiting = config }
+            return waiting != nil
+        }
+        if isQueued { return }
+        queue.async { [storage, waiting] in
+            guard let config = waiting.with({ waiting in
+                defer { waiting = nil }
+                return waiting
+            }) else { return }
+            do {
+                try storage.save(config)
+                done(nil)
+            } catch {
+                done(error)
+            }
+        }
+    }
+
+    func finish() { queue.sync {} }
+}
+
+/// 已保存的服务器和文件夹，以及选项。每次修改马上在后台写盘。
 @MainActor @Observable
 public final class ServerLibrary {
     public enum State: Equatable, Sendable {
@@ -62,8 +94,12 @@ public final class ServerLibrary {
     public var saveProblem: String?
 
     private let storage: ConfigStorage
+    private let writer: ConfigWriter
 
-    public init(storage: ConfigStorage) { self.storage = storage }
+    public init(storage: ConfigStorage) {
+        self.storage = storage
+        writer = ConfigWriter(storage)
+    }
 
     /// 钥匙串可能弹窗等用户输入登录密码，所以放到后台线程读。
     public func load() async {
@@ -251,11 +287,15 @@ public final class ServerLibrary {
         config.fontSize = fontSize
         config.preferences = preferences
         config.unfinished = unfinished.isEmpty ? nil : unfinished
-        do {
-            try storage.save(config)
-            saveProblem = nil
-        } catch {
-            saveProblem = tr("配置没有存上：{0}", error.localizedDescription)
+        writer.write(config) { [weak self] error in
+            let problem = error?.localizedDescription
+            Task { @MainActor [weak self] in
+                let text = problem.map { tr("配置没有存上：{0}", $0) }
+                if self?.saveProblem != text { self?.saveProblem = text }
+            }
         }
     }
+
+    /// 等正在写的写完。退出前调用。
+    public func finishSaving() { writer.finish() }
 }

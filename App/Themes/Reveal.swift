@@ -19,32 +19,27 @@ enum Reveal {
 
     /// `change` 里把界面换成新的。
     static func run(_ change: () -> Void) {
-        guard let window, window.isVisible, !window.isMiniaturized, let content = window.contentView,
+        // 连标题栏一起拍，左上角那三个按钮才不会在过场里消失。
+        guard let window, window.isVisible, !window.isMiniaturized, let content = window.contentView?.superview ?? window.contentView,
             let picture = content.bitmapImageRepForCachingDisplay(in: content.bounds)
         else { return change() }
         content.cacheDisplay(in: content.bounds, to: picture)
-
-        let cover = Cover(frame: content.bounds)
-        cover.autoresizingMask = [.width, .height]
-        cover.wantsLayer = true
-        cover.layer?.contents = picture.cgImage
-        cover.layer?.contentsGravity = .resize
-        cover.layer?.zPosition = 1000
-        content.addSubview(cover)
+        let cover = Cover(picture, over: window, content)
+        window.addChildWindow(cover, ordered: .above)
         change()
-
-        let pointer = window.convertPoint(fromScreen: NSEvent.mouseLocation)
         // 先让新界面排好再揭开。
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { open(cover, from: cover.convert(pointer, from: nil)) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { open(cover, from: cover.convertPoint(fromScreen: NSEvent.mouseLocation)) }
     }
 
-    private static func open(_ cover: NSView, from point: CGPoint) {
-        guard let layer = cover.layer else { return cover.removeFromSuperview() }
-        let area = cover.bounds
+    private static func open(_ cover: Cover, from point: CGPoint) {
+        let layer = cover.picture, area = layer.bounds
         // 在设置窗口里点的时候，落点可能在主窗口外面。
         let center = CGPoint(x: min(max(point.x, area.minX), area.maxX), y: min(max(point.y, area.minY), area.maxY))
         CATransaction.begin()
-        CATransaction.setCompletionBlock { cover.removeFromSuperview() }
+        CATransaction.setCompletionBlock {
+            cover.parent?.removeChildWindow(cover)
+            cover.orderOut(nil)
+        }
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 1
@@ -76,9 +71,29 @@ enum Reveal {
         CATransaction.commit()
     }
 
-    /// 只是一张画，点击照常落到下面。
-    private final class Cover: NSView {
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    /// 贴在主窗口上面的一张画，点击照常落到下面。
+    /// 不能直接加进主窗口的内容里：那是 SwiftUI 管的，外来的视图不会显示出来。
+    private final class Cover: NSWindow {
+        let picture = CALayer()
+
+        init(_ image: NSBitmapImageRep, over window: NSWindow, _ content: NSView) {
+            super.init(contentRect: window.convertToScreen(content.convert(content.bounds, to: nil)), styleMask: .borderless, backing: .buffered, defer: false)
+            isReleasedWhenClosed = false
+            isOpaque = false
+            backgroundColor = .clear
+            hasShadow = false
+            ignoresMouseEvents = true
+            animationBehavior = .none
+            picture.frame = CGRect(origin: .zero, size: frame.size)
+            picture.contents = image.cgImage
+            picture.contentsGravity = .resize
+            // 半透明的材质拍不下来，用底色垫上。
+            window.effectiveAppearance.performAsCurrentDrawingAppearance { picture.backgroundColor = NSColor(Palette.canvas).cgColor }
+            picture.cornerRadius = 12
+            picture.masksToBounds = true
+            contentView?.wantsLayer = true
+            contentView?.layer?.addSublayer(picture)
+        }
     }
 }
 

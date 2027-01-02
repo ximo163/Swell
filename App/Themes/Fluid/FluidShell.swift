@@ -306,6 +306,8 @@ private struct Dissolve: ViewModifier, Animatable {
         let scatters = progress > 0 && !still && isDeleted()
         content
             .opacity(scatters ? 0 : max(1 - progress * 5, 0))
+            // 原来那行要立刻让位给碎屑，不能跟着一起慢慢淡出。
+            .animation(nil, value: scatters)
             .overlay {
                 if scatters {
                     GeometryReader { proxy in
@@ -319,6 +321,7 @@ private struct Dissolve: ViewModifier, Animatable {
                         .padding(-Self.spill)
                     }
                     .allowsHitTesting(false)
+                    .transition(.identity)
                 }
             }
     }

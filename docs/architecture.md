@@ -33,7 +33,7 @@ Sources/swell-helper 小辅助程序：替 ssh 问密码、连代理
 
 - 页面不直接认识任何一个主题，只用 `ThemeButton`、`SegmentedChoice`、`CardOverlay` 这些壳（`App/Themes/Controls.swift`），由壳去问当前主题。
 - 窗口怎么摆由 `shell()` 决定。连接页的零件（终端、断线提示、三个入口的标签、面板内容）在 `SessionParts.swift`，主题只管把它们放在哪里、怎么出来。
-- 终端的视图由 `TerminalPool` 保管，不属于任何主题，所以换主题时连接和画面都不断。
+- 终端的视图由 `TerminalPool` 保管，不属于任何主题，所以换主题时连接和画面都不断。换的那一刻新旧两个界面同时在，视图归后出现的那个；退场的那个再更新也要不回去，否则终端会跟着它一起消失，只剩一块空白。
 - 核心层只存主题的编号（`Preferences.theme`），编号发布后不能改。不认识的编号按第一个主题显示。
 
 加一个主题：在 `App/Themes` 下建文件夹，实现 `Theme`，登记到 `Themes.all`，再在 `scripts/idle.sh` 和 `test8Themes` 里加上它。

@@ -20,15 +20,20 @@ final class TerminalPool {
         let view: LocalProcessTerminalView
         let bridge: Bridge
         var epoch = -1
+        /// 现在放在哪个 `TerminalHost` 里。
+        var host = 0
         init(view: LocalProcessTerminalView, bridge: Bridge) {
             self.view = view
             self.bridge = bridge
         }
     }
 
-    func view(for tab: TerminalTab, in session: Session) -> LocalProcessTerminalView {
+    /// 换主题、翻页时新旧两个界面会同时在一小会儿，视图只有一个，归后来的那个；
+    /// 正在退场的再来要，就给它 nil，否则视图会跟着它一起消失。
+    func view(for tab: TerminalTab, in session: Session, host: Int) -> LocalProcessTerminalView? {
         let entry: Entry
         if let existing = entries[tab.id] {
+            guard host >= existing.host else { return nil }
             entry = existing
         } else {
             let view = TerminalPane(frame: NSRect(x: 0, y: 0, width: 800, height: 480))
@@ -43,6 +48,7 @@ final class TerminalPool {
             entry = Entry(view: view, bridge: bridge)
             entries[tab.id] = entry
         }
+        entry.host = host
         if entry.epoch != tab.epoch, let command = session.shellCommand {
             let isReconnect = entry.epoch >= 0
             entry.epoch = tab.epoch
@@ -128,9 +134,17 @@ struct TerminalHost: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     @MainActor final class Coordinator {
+        private static var count = 0
+        /// 越晚出现的越大。
+        let number: Int
         var theme: TerminalTheme?
         var shown: UUID?
         var wantsFocus = false
+
+        init() {
+            Self.count += 1
+            number = Self.count
+        }
 
         /// 把键盘交给终端。卡片或面板淡出结束时，SwiftUI 会把焦点收走，所以动画之后要再确认；
         /// 用户已经在别的输入框里打字时不抢。
@@ -149,7 +163,10 @@ struct TerminalHost: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { NSView() }
 
     func updateNSView(_ container: NSView, context: Context) {
-        let view = pool.view(for: tab, in: session)
+        guard let view = pool.view(for: tab, in: session, host: context.coordinator.number) else {
+            context.coordinator.wantsFocus = false
+            return
+        }
         let isNew = view.superview !== container
         if isNew {
             container.subviews.forEach { $0.removeFromSuperview() }

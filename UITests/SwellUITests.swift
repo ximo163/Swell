@@ -134,7 +134,11 @@ final class SwellUITests: XCTestCase {
         shoot("07-forwards")
         toggle.click()
         XCTAssertTrue(waitFor(toggle, value: "0"))
+        // 全关掉后，上面那行总数会收走，这一行跟着往上滑；等它停稳再点，不然会点空。
+        XCTAssertTrue(waitFor(label: "关着", "forward.status.23456"))
+        Thread.sleep(forTimeInterval: 1)
         toggle.click()
+        XCTAssertTrue(waitFor(toggle, value: "1"), "应当重新打开")
         XCTAssertTrue(waitFor(label: "通了", "forward.status.23456"))
 
         // 一条端口被别的程序占着（测试用的代理），一条目标没开：都要当场说明原因。

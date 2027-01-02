@@ -71,7 +71,7 @@ struct TerminalStage: View {
             if let tab = session.terminals.first(where: { $0.id == session.activeTerminal }) {
                 TerminalHost(
                     session: session, tab: tab, theme: theme, fontSize: workspace.library.fontSize,
-                    isFocused: ui.panel == nil && !hasCard
+                    isFocused: probeVariant == "nofocus" || ui.panel == nil && !hasCard
                 )
                 .padding(insets)
                 .opacity(session.phase == .connected ? 1 : 0.45)

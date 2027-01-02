@@ -16,6 +16,7 @@ final class SwellUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(\(language))", "-ApplePersistenceIgnoreState", "YES"]
         app.launchEnvironment["SWELL_CONFIG_DIR"] = configFolder
+        app.launchEnvironment["SWELL_VARIANT"] = env["SWELL_VARIANT"] ?? ""
         app.launch()
         app.activate()
     }
@@ -586,6 +587,45 @@ final class SwellUITests: XCTestCase {
         shoot("70-idle-\(env["SWELL_IDLE_THEME"] ?? "")")
         Thread.sleep(forTimeInterval: 55)
         XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
+        Thread.sleep(forTimeInterval: 45)
+        app.terminate()
+    }
+
+    /// 连上一台、文件夹里放六台，把“健康”按钮和文件夹那一行的位置交给 scripts/toggle.sh，由它从外面反复点。
+    func test9Toggle() throws {
+        launch(language: "zh-Hans")
+        if let theme = env["SWELL_IDLE_THEME"] { pick(theme) }
+        let first = element("empty.new")
+        if first.waitForExistence(timeout: 4) {
+            first.click()
+            fill("address", "127.0.0.1")
+            fill("port", env["SWELL_TEST_PORT"] ?? "2222")
+            fill("user", env["SWELL_TEST_USER"] ?? "swelltest")
+            fill("name", "山涧")
+            segment("密码").click()
+            fill("password", env["SWELL_TEST_PASSWORD"] ?? "")
+            element("save").click()
+        }
+        if !element("folder.折叠").waitForExistence(timeout: 2) {
+            wait("server.山涧").rightClick()
+            app.menuItems["移到文件夹"].firstMatch.click()
+            app.menuItems["新建文件夹…"].firstMatch.click()
+            wait("folder.name").click()
+            paste("折叠")
+            element("folder.save").click()
+            wait("folder.折叠")
+            for _ in 0..<5 {
+                wait("server.山涧").rightClick()
+                app.menuItems["复制一份"].firstMatch.click()
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
+        wait("server.山涧").click()
+        connectAndTrust()
+        Thread.sleep(forTimeInterval: 3)
+        let health = element("bar.health").frame, folder = element("folder.折叠").frame
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("at \(Int(health.midX)) \(Int(health.midY)) \(Int(folder.midX)) \(Int(folder.midY))", forType: .string)
         Thread.sleep(forTimeInterval: 45)
         app.terminate()
     }

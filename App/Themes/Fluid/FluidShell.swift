@@ -127,7 +127,7 @@ private struct FluidList: View {
     private func leaving(_ row: OutlineRow) -> AnyTransition {
         let isDeleted = { [library] in library.server(row.id) == nil && library.folder(row.id) == nil }
         return .modifier(active: Dissolve(progress: 1, isDeleted: isDeleted), identity: Dissolve(progress: 0, isDeleted: isDeleted))
-            .animation(.linear(duration: 0.9))
+            .animation(.linear(duration: probeVariant == "quick" ? 0.15 : 0.9))
     }
 
     private var create: some View {
@@ -516,14 +516,14 @@ private struct FluidSession: View {
                 let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
                 FluidDrawer(panel: panel, server: server, session: session)
                     .clipShape(shape)
-                    .background { shape.fill(Palette.card).shadow(color: .black.opacity(0.22), radius: 22, y: 8) }
+                    .background { shape.fill(Palette.card).shadow(color: .black.opacity(0.22), radius: probeVariant == "noshadow" ? 0 : 22, y: 8) }
                     .background { if panel.hidesOnOutsideClick(workspace.library.preferences) { OutsideClick { ui.panel = nil } } }
                     .padding(12)
                     .onExitCommand { ui.panel = nil }
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .transition(probeVariant == "cut" ? .identity : .move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .animation(Motion.layout, value: panel)
+        .animation(probeVariant == "cut" ? nil : Motion.layout, value: panel)
     }
 }
 

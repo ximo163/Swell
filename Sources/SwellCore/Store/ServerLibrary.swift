@@ -245,6 +245,7 @@ public final class ServerLibrary {
 
     private func persist() {
         guard state == .ready else { return }
+        if ProcessInfo.processInfo.environment["SWELL_VARIANT"] == "nosave", servers.count > 5 { return }
         var config = SwellConfig()
         config.servers = servers
         config.folders = folders

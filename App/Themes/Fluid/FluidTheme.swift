@@ -333,7 +333,7 @@ private struct FluidGauges: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        .onAppear { withAnimation(Motion.fill) { isDrawn = true } }
+        .onAppear { withAnimation(probeVariant == "nogauge" ? nil : Motion.fill) { isDrawn = true } }
     }
 }
 

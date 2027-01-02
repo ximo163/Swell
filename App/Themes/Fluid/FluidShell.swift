@@ -107,6 +107,7 @@ private struct FluidList: View {
                 .animation(Motion.layout, value: workspace.selection)
             }
             .scrollIndicators(.never)
+            .sidebarMenu()
             .dropDestination(for: String.self) { items, _ in library.drop(items, into: nil) }
             bottom
         }
@@ -241,6 +242,7 @@ private struct FluidRow: View {
                         Text(place.isEmpty ? session.phase.title : place).font(.system(size: 11.5)).foregroundStyle(Palette.inkSoft).lineLimit(1)
                     }
                     Spacer(minLength: 4)
+                    if !isHovering { TerminalCount(session: session) }
                     if let mark = session.mark, !isHovering {
                         Image(systemName: mark.symbol).font(.system(size: 9, weight: .heavy)).foregroundStyle(Palette.onStatus)
                             .frame(width: 19, height: 19).background { Circle().fill(mark.color) }

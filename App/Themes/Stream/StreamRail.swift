@@ -35,6 +35,7 @@ struct StreamRail: View {
                 .animation(Motion.bubbleY, value: library.outline.map(\.id))
             }
             .scrollIndicators(.never)
+            .sidebarMenu()
             .dropDestination(for: String.self) { items, _ in library.drop(items, into: nil) }
             tools
         }
@@ -186,6 +187,7 @@ private struct WideServer: View {
                     if !place.isEmpty { Text(place).font(Typeface.body(10.5)).foregroundStyle(Palette.inkSoft).lineLimit(1).truncationMode(.middle) }
                 }
                 Spacer(minLength: 0)
+                if !isHovering { TerminalCount(session: session) }
                 if let mark = session.mark, !isHovering {
                     Image(systemName: mark.symbol).font(.system(size: 8, weight: .black)).foregroundStyle(Palette.onStatus)
                         .frame(width: 16, height: 16).background { Circle().fill(mark.color) }.accessibilityHidden(true)
@@ -231,6 +233,7 @@ private struct RailItem: View {
                 Vessel(
                     size: 52, paint: .init(server.water), level: session.fill, letter: server.initial, isSelected: isSelected,
                     beat: pokes, strength: session.stir)
+                    .overlay(alignment: .bottomTrailing) { TerminalCount(session: session).background { Capsule().fill(Palette.card) }.offset(x: 5, y: 3) }
                 Text(server.title)
                     .font(Typeface.title(11, isSelected ? .bold : .semibold))
                     .foregroundStyle(isSelected ? Palette.ink : Palette.inkSoft)

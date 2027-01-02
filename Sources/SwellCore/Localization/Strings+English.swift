@@ -246,6 +246,7 @@ extension Strings {
         "正在重新连接…": "Reconnecting…",
         "松手上传到 {0}": "Drop to upload to {0}",
         "终端 {0}": "Terminal {0}",
+        "{0} 个终端": "{0} terminals",
         "无数据": "No data",
         "断开连接": "Disconnect",
         "编辑…": "Edit…",

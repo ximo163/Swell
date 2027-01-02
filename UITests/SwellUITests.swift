@@ -425,6 +425,30 @@ final class SwellUITests: XCTestCase {
         word.rightClick()
         XCTAssertTrue(app.menuItems["粘贴"].firstMatch.waitForExistence(timeout: 5))
         app.typeKey(.escape, modifierFlags: [])
+        // 复制过之后换到别的服务器再回来，不该又说一遍“已复制”。
+        element("sidebar.search").click()
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey(.delete, modifierFlags: [])
+        wait("server.云岭").click()
+        wait("connect")
+        element("server.预配").click()
+        XCTAssertFalse(element("terminal.copied").waitForExistence(timeout: 1.2), "没有复制就不该提示")
+        // 右键在同一台上再开一个终端，不用复制配置。
+        element("server.预配").rightClick()
+        app.menuItems["新终端"].firstMatch.click()
+        wait("bar.terminal.2")
+        element("bar.title").hover()
+        Thread.sleep(forTimeInterval: 1)
+        shoot("34b-two-terminals-one-server")
+        // 列表空白处按右键，能新建文件夹。
+        let blank = element("server.山涧").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 120))
+        blank.rightClick()
+        XCTAssertTrue(app.menuItems["新建文件夹"].firstMatch.waitForExistence(timeout: 5))
+        screen("34c-blank-menu")
+        app.menuItems["新建文件夹"].firstMatch.click()
+        wait("folder.name")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(element("folder.name").waitForNonExistence(timeout: 5))
 
         // 地址平时不显示，停在名字上才有。
         XCTAssertFalse(element("bar.address").exists)
@@ -471,6 +495,18 @@ final class SwellUITests: XCTestCase {
                 wait("bar.\(panel)").click()
                 wait("panel.close")
                 shoot("\(number + 1 + offset)-\(theme)-\(panel)")
+                if panel == "forwards" {
+                    // 光标还在备注里就保存，输入框收走后不能留下焦点框。
+                    element("forward.23456").hover()
+                    wait("forward.edit.23456").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+                    wait("forward.note").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+                    app.typeText("a")
+                    shoot("42a-\(theme)-editing-note")
+                    element("forward.add").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+                    XCTAssertTrue(element("forward.listen").waitForNonExistence(timeout: 5))
+                    Thread.sleep(forTimeInterval: 1)
+                    shoot("42b-\(theme)-note-saved")
+                }
             }
             wait("file.typed-\(theme)")
             element("panel.close").click()

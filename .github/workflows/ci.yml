@@ -114,7 +114,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           defaults write com.apple.universalaccess reduceMotion -bool false
-          SECONDS_TO_RECORD=150 bash scripts/record.sh build/shots/themes.mov bash scripts/ui-test.sh test8Themes
+          SECONDS_TO_RECORD=180 bash scripts/record.sh build/shots/themes.mov bash scripts/ui-test.sh test8Themes
       - name: 空闲时的开销
         timeout-minutes: 14
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

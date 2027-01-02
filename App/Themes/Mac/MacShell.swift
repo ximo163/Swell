@@ -55,6 +55,7 @@ private struct MacSidebar: View {
                 }
                 .padding(.horizontal, 10).padding(.bottom, 8)
             }
+            .sidebarMenu()
             .dropDestination(for: String.self) { items, _ in library.drop(items, into: nil) }
             Divider()
             HStack(spacing: 2) {
@@ -144,7 +145,10 @@ private struct MacServerRow: View {
                     if !place.isEmpty { Text(place).font(.system(size: 10.5)).foregroundStyle(Palette.inkSoft).lineLimit(1).truncationMode(.middle) }
                 }
                 Spacer(minLength: 4)
-                if !isHovering || !session.isLive { status }
+                if !isHovering || !session.isLive {
+                    TerminalCount(session: session)
+                    status
+                }
             }
             .padding(.leading, 6 + CGFloat(depth) * 14).padding(.trailing, 8)
             .frame(height: place.isEmpty ? 28 : 36)
@@ -157,7 +161,7 @@ private struct MacServerRow: View {
         .accessibilityLabel("\(server.title), \(session.phase.title)").accessibilityIdentifier("server.\(server.title)")
         .overlay(alignment: .trailing) {
             if session.isLive, isHovering {
-                Button { session.disconnect() } label: { Image(systemName: "eject.fill").font(.system(size: 10)) }
+                Button { session.disconnect() } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)) }
                     .buttonStyle(.plain).foregroundStyle(Palette.inkSoft).padding(.trailing, 8)
                     .help(tr("断开连接")).accessibilityLabel(tr("断开连接"))
             }
@@ -318,7 +322,8 @@ private struct MacSession: View {
         PanelContent(panel: .files, server: server, session: session)
             .frame(width: Self.inspector).frame(maxHeight: .infinity)
             .background { Palette.canvas.shadow(color: .black.opacity(pushes ? 0 : 0.25), radius: 12) }
-            .overlay(alignment: .leading) { Divider() }
+            // 不能用 Divider：不在横排里时它是横着的，会从列表中间穿过去。
+            .overlay(alignment: .leading) { Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1) }
             .onExitCommand { ui.panel = nil }
     }
 

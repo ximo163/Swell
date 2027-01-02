@@ -89,7 +89,7 @@ struct MacTheme: Theme {
     }
 
     func field(_ content: AnyView, _ font: Font, isFocused: Bool) -> AnyView {
-        AnyView(content.textFieldStyle(.roundedBorder).font(font).controlSize(.large))
+        AnyView(MacField(content: content, font: font, isFocused: isFocused))
     }
 
     func card(width: CGFloat, onDismiss: @escaping () -> Void, _ content: AnyView) -> AnyView { AnyView(MacSheet(width: width, content: content)) }
@@ -113,6 +113,23 @@ struct MacTheme: Theme {
 }
 
 // MARK: - 零件
+
+/// 照系统的样子画的输入框。光标在里面时输入框被收走，系统画的那圈焦点框会留在原处，所以自己画。
+private struct MacField: View {
+    let content: AnyView
+    let font: Font
+    let isFocused: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        content.textFieldStyle(.plain).font(font)
+            .padding(.horizontal, 8).frame(height: 28)
+            .background { shape.fill(Color(nsColor: .textBackgroundColor)).overlay { shape.strokeBorder(Color(nsColor: .separatorColor)) } }
+            .overlay {
+                if isFocused { RoundedRectangle(cornerRadius: 9, style: .continuous).inset(by: -1).stroke(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 3).allowsHitTesting(false) }
+            }
+    }
+}
 
 /// 像系统设置里的那种小方块图标。
 struct MacBadge: View {

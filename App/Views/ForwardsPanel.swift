@@ -89,7 +89,8 @@ struct ForwardsPanel: View {
     private var draft: Binding<ForwardDraft> {
         Binding(get: { ui.forwardDrafts[server.id] ?? ForwardDraft() }, set: { value in
             // 表单收起时，正在输入的框会再写一次值；那时已经不在编辑了，写进去会把表单又打开。
-            guard isEditing || server.forwards.isEmpty else { return }
+            // 规则要现查：手上的 `server` 可能还是加之前的那份。
+            guard isEditing || workspace.library.server(server.id)?.forwards.isEmpty == true else { return }
             ui.forwardDrafts[server.id] = value
         })
     }

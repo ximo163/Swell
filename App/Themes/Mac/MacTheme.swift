@@ -75,7 +75,7 @@ struct MacTheme: Theme {
                 button.buttonStyle(.borderedProminent).controlSize(size).tint(look.isDestructive ? Color(nsColor: .systemRed) : nil)
                     .foregroundStyle(.white))
         }
-        return AnyView(button.buttonStyle(.bordered).controlSize(size).foregroundStyle(look.isDestructive ? Palette.strained : Palette.ink))
+        return AnyView(button.buttonStyle(.bordered).controlSize(size).tint(look.isDestructive ? Palette.strained : Palette.ink))
     }
 
     func toggle(_ configuration: ToggleStyleConfiguration) -> AnyView {

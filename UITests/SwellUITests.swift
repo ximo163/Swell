@@ -63,7 +63,8 @@ final class SwellUITests: XCTestCase {
     /// 在设置里换主题，然后关掉设置。
     private func pick(_ theme: String) {
         app.typeKey(",", modifierFlags: .command)
-        wait("language")
+        // 设置会记住上次停在哪一页。
+        XCTAssertTrue(app.buttons["主题"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["主题"].firstMatch.click()
         wait("theme.\(theme)").click()
         Thread.sleep(forTimeInterval: 1.2)
@@ -267,7 +268,8 @@ final class SwellUITests: XCTestCase {
         wait("connect").click()
         wait("bar.files", 30).click()
         // 双击进入文件夹。
-        wait("file.溪流").doubleClick()
+        // 盖在终端上面的列表，测试框架会误报点不到，所以按位置点。
+        wait("file.溪流").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleClick()
         XCTAssertTrue(waitFor(element("files.path"), value: "/Users/\(env["SWELL_TEST_USER"] ?? "swelltest")/溪流"))
         shoot("20-small-window")
 

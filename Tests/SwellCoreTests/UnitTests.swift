@@ -402,7 +402,7 @@ final class PreferencesTests: XCTestCase {
         XCTAssertFalse(options.showsAddress)
         XCTAssertFalse(options.blinksCursor)
         XCTAssertEqual(options.theme, "mac")
-        XCTAssertTrue(options.hoversAddress && options.rightClickCopies && options.autoHidesPanels)
+        XCTAssertTrue(options.hoversAddress && options.rightClickCopies && options.autoHidesPanels && options.animates)
         XCTAssertEqual(options.look, .system)
         XCTAssertEqual(options.terminalLook, .app)
     }
@@ -423,6 +423,7 @@ final class PreferencesTests: XCTestCase {
     func testOldUsersKeepTheirLook() async throws {
         let before = try JSONDecoder().decode(Preferences.self, from: Data(#"{"look":"dark"}"#.utf8))
         XCTAssertEqual(before.theme, "stream")
+        XCTAssertTrue(before.animates, "没有这个选项的旧配置，动画照常播")
 
         for (servers, theme) in [([Server(address: "a")], "stream"), ([], "mac")] {
             let config = Locked(SwellConfig())

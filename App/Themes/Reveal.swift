@@ -21,7 +21,7 @@ enum Reveal {
     /// `change` 里把界面换成新的。
     static func run(_ change: () -> Void) {
         // 连标题栏一起拍，左上角那三个按钮才不会在过场里消失。
-        guard let window, window.isVisible, !window.isMiniaturized, let content = window.contentView?.superview ?? window.contentView,
+        guard Themes.shared.animates, let window, window.isVisible, !window.isMiniaturized, let content = window.contentView?.superview ?? window.contentView,
             let picture = content.bitmapImageRepForCachingDisplay(in: content.bounds)
         else { return change() }
         content.cacheDisplay(in: content.bounds, to: picture)

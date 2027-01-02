@@ -41,7 +41,7 @@ struct StreamCard: View {
     let content: AnyView
     @State private var scaleX: CGFloat = 0.72
     @State private var scaleY: CGFloat = 0.5
-    @Environment(\.accessibilityReduceMotion) private var still
+    private var still: Bool { Motion.isStill }
     @Environment(\.water) private var water
 
     var body: some View {

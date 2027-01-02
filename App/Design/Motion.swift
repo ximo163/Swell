@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// 动画，由当前主题给出。下面这段说的是溪流主题：
@@ -14,6 +15,9 @@ enum Motion {
     }
 
     private static var moves: Moves { Themes.current.moves }
+
+    /// 用户在设置里关掉了动画，或者系统打开了“减弱动态效果”。弹性、余振、水波这些都先看它。
+    static var isStill: Bool { !Themes.shared.animates || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     /// 手指按下：跟手，不能让人等。
     static var press: Animation { moves.press }
@@ -88,6 +92,15 @@ struct Jelly: GeometryEffect {
 }
 
 extension View {
+    /// 用户关掉了动画时，里面的一切都直接到位。每一棵界面树的最外面套一次。
+    func followsMotionSetting() -> some View {
+        transaction {
+            guard !Themes.shared.animates else { return }
+            $0.animation = nil
+            $0.disablesAnimations = true
+        }
+    }
+
     /// 每当 `trigger` 变化，就像被弹了一下。
     func nudge<T: Equatable>(_ trigger: T, amount: CGFloat = 0.14, anchor: UnitPoint = .center) -> some View {
         modifier(Nudge(trigger: trigger, amount: amount, anchor: anchor))
@@ -99,7 +112,7 @@ private struct Nudge<T: Equatable>: ViewModifier {
     let amount: CGFloat
     let anchor: UnitPoint
     @State private var count: CGFloat = 0
-    @Environment(\.accessibilityReduceMotion) private var still
+    private var still: Bool { Motion.isStill }
 
     func body(content: Content) -> some View {
         let style = Themes.current.moves.nudge

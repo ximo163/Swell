@@ -57,6 +57,8 @@ final class Themes: @unchecked Sendable {
     static var current: any Theme { shared.active }
 
     private(set) var active: any Theme = Themes.all[0]
+    /// 用户有没有关掉动画。
+    var animates = true
 
     func use(_ id: String) {
         guard active.id != id else { return }

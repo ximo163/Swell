@@ -137,7 +137,8 @@ final class PanelStage: NSView {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("panel.stage")) } action: { [weak host] in host?.area = $0 }
                 .padding(insets)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
-                .coordinateSpace(.named("panel.stage")))
+                .coordinateSpace(.named("panel.stage"))
+                .followsMotionSetting())
     }
 
     /// 屏幕上此刻的样子。进场到一半就关，从半路接着走。
@@ -148,7 +149,7 @@ final class PanelStage: NSView {
     }
 
     private func play(_ host: Host, from start: PanelPose, to end: PanelPose, _ leg: PanelMotion.Leg, done: @escaping () -> Void) {
-        guard let layer = host.layer else { return done() }
+        guard Themes.shared.animates, let layer = host.layer else { return done() }
         let duration = max(leg.x.duration, leg.y.duration, leg.opacity.duration)
         let steps = max(Int(duration * 120), 2)
         func mix(_ a: CGFloat, _ b: CGFloat, _ amount: CGFloat) -> CGFloat { a + (b - a) * amount }
@@ -188,7 +189,7 @@ struct LayerRing: NSViewRepresentable {
     func makeNSView(context: Context) -> RingView { RingView(curve) }
 
     func updateNSView(_ view: RingView, context: Context) {
-        view.show(value, NSColor(color), NSColor(track), lineWidth, sweeps: !context.environment.accessibilityReduceMotion)
+        view.show(value, NSColor(color), NSColor(track), lineWidth, sweeps: !Motion.isStill)
     }
 }
 

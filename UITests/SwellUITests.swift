@@ -562,6 +562,17 @@ final class SwellUITests: XCTestCase {
                 Thread.sleep(forTimeInterval: 1)
             }
         }
+        // 关掉动画，面板照样能开能关；看完再打开，后面的用例要量动画的开销。
+        for isOn in [false, true] {
+            app.typeKey(",", modifierFlags: .command)
+            wait("animates").click()
+            if !isOn { screen("59-animations-off") }
+            closeSettings()
+            wait("bar.health").click()
+            wait("panel.close")
+            element("bar.health").click()
+            XCTAssertTrue(element("panel.close").waitForNonExistence(timeout: 3))
+        }
         app.terminate()
     }
 

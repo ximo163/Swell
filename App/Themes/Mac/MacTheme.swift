@@ -185,7 +185,7 @@ private struct MacSheet: View {
     let width: CGFloat
     let content: AnyView
     @State private var isShown = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    private var still: Bool { Motion.isStill }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)

@@ -34,7 +34,7 @@ struct FluidPager<Item: Hashable, Content: View>: View {
     @ViewBuilder let content: (Item) -> Content
     @State private var shown: Item
     @State private var isForward = true
-    @Environment(\.accessibilityReduceMotion) private var still
+    private var still: Bool { Motion.isStill }
 
     init(item: Item, axis: Axis, order: @escaping (Item) -> Int, @ViewBuilder content: @escaping (Item) -> Content) {
         self.item = item
@@ -301,7 +301,7 @@ private struct FluidRow: View {
 /// 从左到右一格一格碎开，往右上方飘走。
 private struct Dissolve: ViewModifier, Animatable {
     var progress: Double
-    @Environment(\.accessibilityReduceMotion) private var still
+    private var still: Bool { Motion.isStill }
 
     var animatableData: Double {
         get { progress }
@@ -539,7 +539,7 @@ private struct FluidDrawer: View {
     let session: Session
     @State private var shown: UIState.Panel
     @State private var isForward = true
-    @Environment(\.accessibilityReduceMotion) private var still
+    private var still: Bool { Motion.isStill }
 
     init(panel: UIState.Panel, server: Server, session: Session) {
         self.panel = panel

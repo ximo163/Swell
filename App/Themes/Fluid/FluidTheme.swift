@@ -79,7 +79,7 @@ struct FluidTheme: Theme {
         AnyView(FluidSheet(width: width, content: content))
     }
     var cardTransition: AnyTransition {
-        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let still = Motion.isStill
         return .modifier(active: SheetSlide(away: 1, still: still), identity: SheetSlide(away: 0, still: still))
             .animation(still ? .easeOut(duration: 0.15) : .spring(response: 0.42, dampingFraction: 0.88))
     }
@@ -121,7 +121,7 @@ struct FluidPress: ButtonStyle {
     struct Press: ViewModifier {
         let isPressed: Bool
         let scale: CGFloat
-        @Environment(\.accessibilityReduceMotion) private var still
+        private var still: Bool { Motion.isStill }
 
         func body(content: Content) -> some View {
             content.scaleEffect(isPressed && !still ? scale : 1).opacity(isPressed ? 0.8 : 1)

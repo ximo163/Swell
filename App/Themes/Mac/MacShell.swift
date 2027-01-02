@@ -183,7 +183,7 @@ private struct MacUnplug: View {
     let session: Session
     @State private var isOver = false
     @State private var isPulled = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    private var still: Bool { Motion.isStill }
 
     var body: some View {
         Button {

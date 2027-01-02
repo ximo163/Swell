@@ -74,12 +74,12 @@ struct FluidTheme: Theme {
         AnyView(FluidField(content: content, font: font, isFocused: isFocused))
     }
     func card(width: CGFloat, onDismiss: @escaping () -> Void, _ content: AnyView) -> AnyView {
-        AnyView(FluidSheet(width: width, onDismiss: onDismiss, content: content))
+        AnyView(FluidSheet(width: width, content: content))
     }
     var cardTransition: AnyTransition {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            ? .opacity.animation(.easeOut(duration: 0.15))
-            : .modifier(active: SheetSlide(away: 1), identity: SheetSlide(away: 0)).animation(.spring(response: 0.42, dampingFraction: 0.88))
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        return .modifier(active: SheetSlide(away: 1, still: still), identity: SheetSlide(away: 0, still: still))
+            .animation(still ? .easeOut(duration: 0.15) : .spring(response: 0.42, dampingFraction: 0.88))
     }
 
     func swatch(_ tint: Tint, isSelected: Bool, action: @escaping () -> Void) -> AnyView {
@@ -254,41 +254,39 @@ private struct FluidField: View {
 
 // MARK: - 卡片
 
-/// 0 是停在原位，1 是完全在窗口外面。
+/// 从窗口底边推上来，关掉时原路退回去，后面同时变暗。0 是停在原位，1 是完全在窗口外面。
+/// 变暗和位移都要画在这里：卡片一开始退场，里面就不再更新，进度传不进去。
 private struct SheetSlide: ViewModifier, Animatable {
     var away: Double
+    let still: Bool
     var animatableData: Double {
         get { away }
         set { away = newValue }
     }
-    func body(content: Content) -> some View { content.environment(\.sheetAway, away) }
+
+    func body(content: Content) -> some View {
+        let shown = 1 - min(max(away, 0), 1)
+        GeometryReader { proxy in
+            ZStack {
+                Color.black.opacity(0.34 * shown).contentShape(Rectangle()).onTapGesture {}
+                content.offset(y: still ? 0 : away * proxy.size.height).opacity(still ? shown : 1)
+            }
+        }
+    }
 }
 
-extension EnvironmentValues {
-    @Entry var sheetAway: Double = 0
-}
-
-/// 从窗口底边推上来，关掉时原路退回去。后面同时变暗。
 private struct FluidSheet: View {
     let width: CGFloat
-    let onDismiss: () -> Void
     let content: AnyView
-    @Environment(\.sheetAway) private var away
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .bottom) {
-                Color.black.opacity(0.34 * (1 - min(max(away, 0), 1))).contentShape(Rectangle()).onTapGesture {}
-                content.frame(width: width)
-                    .background {
-                        RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Palette.card).shadow(color: .black.opacity(0.22), radius: 26, y: 8)
-                    }
-                    .geometryGroup()
-                    .padding(16)
-                    .offset(y: away * proxy.size.height)
+        content.frame(width: width)
+            .background {
+                RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Palette.card).shadow(color: .black.opacity(0.22), radius: 26, y: 8)
             }
+            .geometryGroup()
+            .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        }
     }
 }
 

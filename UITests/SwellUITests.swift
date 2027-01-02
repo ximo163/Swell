@@ -538,6 +538,16 @@ final class SwellUITests: XCTestCase {
             element("server.山涧").click()
             wait("bar.files")
             Thread.sleep(forTimeInterval: 1)
+            if theme == "mac" {
+                // 插头：停在行上是插着的，移到它上面松开，点了就拔掉。
+                shoot("45a-mac-plugged")
+                wait("disconnect").hover()
+                shoot("45b-mac-loose")
+                element("disconnect").click()
+                wait("connect").click()
+                wait("bar.files", 30)
+                Thread.sleep(forTimeInterval: 1)
+            }
         }
         app.terminate()
     }

@@ -160,11 +160,7 @@ private struct MacServerRow: View {
         .help(server.tip(workspace.library.preferences))
         .accessibilityLabel("\(server.title), \(session.phase.title)").accessibilityIdentifier("server.\(server.title)")
         .overlay(alignment: .trailing) {
-            if session.isLive, isHovering {
-                Button { session.disconnect() } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)) }
-                    .buttonStyle(.plain).foregroundStyle(Palette.inkSoft).padding(.trailing, 8)
-                    .help(tr("断开连接")).accessibilityLabel(tr("断开连接"))
-            }
+            if session.isLive, isHovering { MacUnplug(session: session).padding(.trailing, 3) }
         }
         .onHover { isHovering = $0 }
         .contextMenu { ServerMenu(server: server, session: session) }
@@ -179,6 +175,56 @@ private struct MacServerRow: View {
         } else if session.phase == .connected {
             LiveDot()
         }
+    }
+}
+
+/// 断开连接：插头插在插座里，鼠标移上去松开一点，点下去就拔出来。
+private struct MacUnplug: View {
+    let session: Session
+    @State private var isOver = false
+    @State private var isPulled = false
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        Button {
+            guard !isPulled else { return }
+            isPulled = true
+            Task {
+                // 让人看到拔出来了，再断开。
+                if !still { try? await Task.sleep(for: .milliseconds(180)) }
+                session.disconnect()
+                isPulled = false
+            }
+        } label: {
+            HStack(spacing: isPulled ? 6 : isOver ? 3 : 0.8) {
+                HStack(spacing: 0) {
+                    Capsule().frame(width: 3.5, height: 1.5)
+                    half(leading: 3.5, trailing: 0.8)
+                        // 两根插脚，插着的时候藏在插座后面。
+                        .overlay(alignment: .trailing) {
+                            VStack(spacing: 2.2) { ForEach(0..<2, id: \.self) { _ in Capsule().frame(width: 3, height: 1.4) } }.offset(x: 2.6)
+                        }
+                }
+                HStack(spacing: 0) {
+                    half(leading: 0.8, trailing: 3.5)
+                    Capsule().frame(width: 3.5, height: 1.5)
+                }
+            }
+            .rotationEffect(.degrees(-45))
+            .foregroundStyle(isOver ? Palette.ink : Palette.inkSoft)
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isOver = $0 }
+        .animation(.smooth(duration: 0.16), value: isOver)
+        .animation(.smooth(duration: 0.16), value: isPulled)
+        .help(tr("断开连接")).accessibilityLabel(tr("断开连接")).accessibilityIdentifier("disconnect")
+    }
+
+    private func half(leading: CGFloat, trailing: CGFloat) -> some View {
+        UnevenRoundedRectangle(topLeadingRadius: leading, bottomLeadingRadius: leading, bottomTrailingRadius: trailing, topTrailingRadius: trailing)
+            .frame(width: 4.5, height: 8.5)
     }
 }
 

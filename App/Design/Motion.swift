@@ -1,5 +1,7 @@
 import SwiftUI
 
+/// 动画，由当前主题给出。下面这段说的是溪流主题：
+///
 /// 全部动势都来自同一个模型：挂在弹簧上的重物，位移是 `A·e^(-ζωt)·sin(ωt)`，振幅按指数衰减。
 ///
 /// 两种用法：
@@ -11,25 +13,26 @@ enum Motion {
         .interpolatingSpring(mass: 1, stiffness: stiffness, damping: 2 * ratio * stiffness.squareRoot())
     }
 
-    /// 手指按下：跟手，不能让人等。
-    static let press = spring(1400, ratio: 0.6)
-    /// 松手后顶面弹回原来的高度。
-    static let rise = spring(520, ratio: 0.24)
-    /// 松手后形状恢复，比高度更软、晃得更久。
-    static let relax = spring(380, ratio: 0.18)
+    private static var moves: Moves { Themes.current.moves }
 
-    /// 面板从按钮里冒出来：横向先到，纵向软一点，晚半拍。
-    static let bubbleX = spring(230, ratio: 0.46)
-    static let bubbleY = spring(190, ratio: 0.5)
-    /// 分段选择和开关的滑块：前沿快，后沿慢，中间就被拉长了。
-    static let leading = spring(480, ratio: 0.48)
-    static let lagging = spring(200, ratio: 0.46)
-    /// 水位升降。
-    static let fill = spring(70, ratio: 0.38)
+    /// 手指按下：跟手，不能让人等。
+    static var press: Animation { moves.press }
+    /// 松手后回到原来的高度。
+    static var rise: Animation { moves.rise }
+    /// 松手后形状恢复。
+    static var relax: Animation { moves.relax }
+    /// 东西冒出来：横向和纵向。
+    static var bubbleX: Animation { moves.bubbleX }
+    static var bubbleY: Animation { moves.bubbleY }
+    /// 滑块的前沿和后沿。
+    static var leading: Animation { moves.leading }
+    static var lagging: Animation { moves.lagging }
+    /// 数量的升降。
+    static var fill: Animation { moves.fill }
     /// 布局让位。
-    static let layout = spring(260, ratio: 0.72)
+    static var layout: Animation { moves.layout }
     /// 变色之类，不该弹的。
-    static let settle = Animation.smooth(duration: 0.22)
+    static var settle: Animation { moves.settle }
 }
 
 /// 一次敲击之后的余振。状态里存一个计数，每敲一次加一，用匀速动画走完；小数部分就是时间。
@@ -43,6 +46,8 @@ struct Ring {
     var decay: Double
 
     static let button = Ring(duration: 1.0, frequency: 3.6, decay: 5.2)
+    /// 只有半个来回：鼓一下就回来。
+    static let pop = Ring(duration: 0.42, frequency: 1.19, decay: 3)
     /// 水面左右晃的两种基本形状：整体倾斜，和中间鼓起。后者快一些，也停得早一些。
     static let tilt = Ring(duration: 2.8, frequency: 1.15, decay: 1.5)
     static let heave = Ring(duration: 2.8, frequency: 1.9, decay: 2.1)
@@ -61,6 +66,9 @@ struct Jelly: GeometryEffect {
     var count: CGFloat = 0
     var amount: CGFloat = 0
     var anchor: UnitPoint = .center
+    var ring = Ring.button
+    /// 整个放大缩小，不压扁。
+    var isUniform = false
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(squash, count) }
@@ -71,10 +79,10 @@ struct Jelly: GeometryEffect {
     }
 
     func effectValue(size: CGSize) -> ProjectionTransform {
-        let value = squash + amount * Ring.button(count)
+        let value = squash + amount * ring(count)
         let origin = CGPoint(x: size.width * anchor.x, y: size.height * anchor.y)
         return ProjectionTransform(
-            CGAffineTransform(translationX: origin.x, y: origin.y).scaledBy(x: 1 + value * 0.8, y: 1 - value)
+            CGAffineTransform(translationX: origin.x, y: origin.y).scaledBy(x: 1 + value * 0.8, y: isUniform ? 1 + value * 0.8 : 1 - value)
                 .translatedBy(x: -origin.x, y: -origin.y))
     }
 }
@@ -94,9 +102,12 @@ private struct Nudge<T: Equatable>: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var still
 
     func body(content: Content) -> some View {
-        content.modifier(Jelly(squash: 0, count: count, amount: amount, anchor: anchor)).onChange(of: trigger) {
-            guard !still else { return }
-            withAnimation(Ring.button.animation) { count += 1 }
-        }
+        let style = Themes.current.moves.nudge
+        let ring = style == .pop ? Ring.pop : Ring.button
+        content.modifier(Jelly(squash: 0, count: count, amount: style == .pop ? abs(amount) : amount, anchor: anchor, ring: ring, isUniform: style == .pop))
+            .onChange(of: trigger) {
+                guard !still, style != .still else { return }
+                withAnimation(ring.animation) { count += 1 }
+            }
     }
 }

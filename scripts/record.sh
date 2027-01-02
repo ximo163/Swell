@@ -4,7 +4,7 @@
 movie=$1
 shift
 mkdir -p "$(dirname "$movie")"
-screencapture -v -V 80 "$movie" &
+screencapture -v -V "${SECONDS_TO_RECORD:-80}" "$movie" &
 recorder=$!
 sleep 2
 "$@"

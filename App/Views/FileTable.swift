@@ -16,6 +16,8 @@ struct FileTable: NSViewRepresentable {
     /// 大小和时间的写法跟着语言变，所以换语言时也要重画。
     let language: Language
     let water: Tint
+    /// 换主题时行高、图标都要换。
+    let theme: String
     @Binding var selection: Set<String>
     /// 双击或回车。
     let open: ([RemoteEntry]) -> Void
@@ -36,7 +38,7 @@ struct FileTable: NSViewRepresentable {
         table.headerView = nil
         table.backgroundColor = .clear
         table.style = .plain
-        table.rowHeight = 40
+        table.rowHeight = Themes.current.files.rowHeight
         table.intercellSpacing = .zero
         table.allowsMultipleSelection = true
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
@@ -81,6 +83,7 @@ final class FileTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
     private var entries: [RemoteEntry] = []
     private var language: Language?
     private var water = Tint.stream
+    private var theme = ""
     private var menuActions: [() -> Void] = []
     /// 我们自己在改选中项时，不要再回写给 SwiftUI。
     private var isSyncing = false
@@ -93,10 +96,12 @@ final class FileTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
         guard let table else { return }
         isSyncing = true
         defer { isSyncing = false }
-        if entries != parent.entries || language != parent.language || water != parent.water {
+        if entries != parent.entries || language != parent.language || water != parent.water || theme != parent.theme {
             entries = parent.entries
             language = parent.language
             water = parent.water
+            theme = parent.theme
+            table.rowHeight = Themes.current.files.rowHeight
             table.reloadData()
         }
         let wanted = IndexSet(entries.indices.filter { parent.selection.contains(entries[$0].id) })
@@ -110,8 +115,9 @@ final class FileTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
     func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let id = NSUserInterfaceItemIdentifier("file")
-        let cell = tableView.makeView(withIdentifier: id, owner: nil) as? FileCell ?? FileCell()
+        // 每个主题的排法不同，各用各的。
+        let id = NSUserInterfaceItemIdentifier("file.\(theme)")
+        let cell = tableView.makeView(withIdentifier: id, owner: nil) as? FileCell ?? FileCell(Themes.current.files)
         cell.identifier = id
         let entry = entries[row]
         cell.show(entry, water) { [weak self] in self?.parent.download([entry]) } onPeek: { [weak self] in self?.parent.peek(entry) }
@@ -121,6 +127,7 @@ final class FileTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let view = FileRowView()
         view.tint = water.colors.baseNS
+        view.look = Themes.current.files
         return view
     }
 
@@ -204,6 +211,7 @@ final class FileTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDe
 /// 选中的底色：和界面同一种水色，不用系统的蓝。
 private final class FileRowView: NSTableRowView {
     var tint = NSColor.controlAccentColor
+    var look = Themes.current.files
 
     // 不让系统把选中行的文字反白。
     override var isEmphasized: Bool {
@@ -213,17 +221,18 @@ private final class FileRowView: NSTableRowView {
 
     override func drawSelection(in dirtyRect: NSRect) {
         tint.withAlphaComponent(0.17).setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 10, dy: 1), xRadius: 13, yRadius: 13).fill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: look.selectionInset, dy: 1), xRadius: look.selectionRadius, yRadius: look.selectionRadius).fill()
     }
 }
 
 /// 图标底下的圆角小块。自己画而不用图层，颜色才会跟着深浅模式变。
 private final class TileView: NSView {
     var color = NSColor.clear { didSet { needsDisplay = true } }
+    var radius: CGFloat = 9
 
     override func draw(_ dirtyRect: NSRect) {
         color.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
     }
 }
 
@@ -237,24 +246,27 @@ private final class FileCell: NSTableCellView {
     private let button = NSButton()
     private var onDownload: () -> Void = {}
     private var onPeek: () -> Void = {}
+    private let look: FileLook
 
-    init() {
+    init(_ look: FileLook) {
+        self.look = look
         super.init(frame: .zero)
+        tile.radius = look.tileRadius
+        tile.isHidden = look.usesSystemIcons
         icon.symbolConfiguration = .init(pointSize: 13, weight: .regular)
         icon.setAccessibilityElement(false)
-        name.font = .systemFont(ofSize: 13, weight: .medium)
-        name.textColor = Palette.inkNS
+        name.font = .systemFont(ofSize: 13, weight: look.usesSystemIcons ? .regular : .medium)
         name.lineBreakMode = .byTruncatingMiddle
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         for label in [size, date] {
-            label.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
-            label.textColor = Palette.inkFaintNS
+            label.font = .monospacedDigitSystemFont(ofSize: look.isOneLine ? 11 : 10, weight: .regular)
             label.alignment = .right
         }
         let details = NSStackView(views: [size, date])
-        details.orientation = .vertical
-        details.alignment = .trailing
-        details.spacing = 0
+        details.orientation = look.isOneLine ? .horizontal : .vertical
+        details.alignment = look.isOneLine ? .centerY : .trailing
+        details.spacing = look.isOneLine ? 10 : 0
+        let side = look.usesSystemIcons ? 18 : 28
         button.isBordered = false
         button.imagePosition = .imageOnly
         button.target = self
@@ -268,10 +280,10 @@ private final class FileCell: NSTableCellView {
         }
         NSLayoutConstraint.activate([
             tile.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
-            tile.widthAnchor.constraint(equalToConstant: 28),
-            tile.heightAnchor.constraint(equalToConstant: 28),
+            tile.widthAnchor.constraint(equalToConstant: CGFloat(side)),
+            tile.heightAnchor.constraint(equalToConstant: CGFloat(side)),
             icon.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
-            name.leadingAnchor.constraint(equalTo: tile.trailingAnchor, constant: 11),
+            name.leadingAnchor.constraint(equalTo: tile.trailingAnchor, constant: look.usesSystemIcons ? 7 : 11),
             details.leadingAnchor.constraint(greaterThanOrEqualTo: name.trailingAnchor, constant: 8),
             details.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
             button.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
@@ -286,8 +298,18 @@ private final class FileCell: NSTableCellView {
     func show(_ entry: RemoteEntry, _ water: Tint, onDownload: @escaping () -> Void, onPeek: @escaping () -> Void) {
         self.onDownload = onDownload
         self.onPeek = onPeek
-        let symbol = entry.isDirectory ? "folder.fill" : entry.attributes.isSymlink ? "arrow.up.forward.square" : "doc"
-        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        name.textColor = Palette.inkNS
+        size.textColor = Palette.inkFaintNS
+        date.textColor = Palette.inkFaintNS
+        if look.usesSystemIcons {
+            let type = entry.isDirectory ? UTType.folder : UTType(filenameExtension: (entry.name as NSString).pathExtension) ?? .data
+            let image = NSWorkspace.shared.icon(for: type)
+            image.size = NSSize(width: 18, height: 18)
+            icon.image = image
+        } else {
+            let symbol = entry.isDirectory ? "folder.fill" : entry.attributes.isSymlink ? "arrow.up.forward.square" : "doc"
+            icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        }
         icon.contentTintColor = entry.isDirectory ? water.colors.inkNS : Palette.inkFaintNS
         tile.color = entry.isDirectory ? water.colors.baseNS.withAlphaComponent(0.16) : Palette.inkNS.withAlphaComponent(0.06)
         button.contentTintColor = water.colors.baseNS

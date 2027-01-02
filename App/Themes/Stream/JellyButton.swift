@@ -8,18 +8,8 @@ import SwiftUI
 /// - `secondary`：素色的顶面；
 /// - `quiet`：没有厚度，靠近才显出底色，用在行内的小操作。
 struct JellyButton: ButtonStyle {
-    enum Tier { case primary, secondary, quiet }
-    enum Size {
-        case small, medium, large
-        var height: CGFloat { [30, 37, 54][index] }
-        var depth: CGFloat { [3, 4, 6][index] }
-        var padding: CGFloat { [10, 16, 36][index] }
-        var font: CGFloat { [12.5, 13.5, 18][index] }
-        private var index: Int { self == .small ? 0 : self == .medium ? 1 : 2 }
-    }
-
-    var tier: Tier = .secondary
-    var size: Size = .medium
+    var tier: ThemeButton.Tier = .secondary
+    var size: ThemeButton.Size = .medium
     var isDestructive = false
     /// 开关型按钮当前是开着的。
     var isOn = false
@@ -82,7 +72,7 @@ struct JellyButton: ButtonStyle {
             return style.tier == .quiet ? Palette.ink.opacity(isPressed ? 0.13 : isHovering ? 0.08 : 0) : Palette.face
         }
         private var side: Color {
-            if isFilled { return style.isDestructive ? Palette.strainedLip : water.colors.lip }
+            if isFilled { return style.isDestructive ? StreamTheme.strainedLip : water.colors.lip }
             return water.colors.rim
         }
 
@@ -123,13 +113,12 @@ struct JellyButton: ButtonStyle {
     }
 }
 
-extension ButtonStyle where Self == JellyButton {
-    static var primary: JellyButton { JellyButton(tier: .primary) }
-    static var secondary: JellyButton { JellyButton() }
-    static var quiet: JellyButton { JellyButton(tier: .quiet, size: .small) }
-    static var small: JellyButton { JellyButton(size: .small) }
-    static var destructive: JellyButton { JellyButton(tier: .primary, isDestructive: true) }
-    static func toggle(_ isOn: Bool, size: JellyButton.Size = .medium) -> JellyButton { JellyButton(size: size, isOn: isOn) }
+extension ThemeButton.Size {
+    fileprivate var height: CGFloat { [30, 37, 54][index] }
+    fileprivate var depth: CGFloat { [3, 4, 6][index] }
+    fileprivate var padding: CGFloat { [10, 16, 36][index] }
+    fileprivate var font: CGFloat { [12.5, 13.5, 18][index] }
+    private var index: Int { self == .small ? 0 : self == .medium ? 1 : 2 }
 }
 
 /// 字和图标坐在顶面上，跟着它起落，也跟着被压扁。

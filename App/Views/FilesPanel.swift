@@ -102,7 +102,7 @@ struct FilesPanel: View {
 
     private var list: some View {
         FileTable(
-            entries: files.entries, language: Localization.shared.language, water: water, selection: $selection, open: open, download: { files.download($0, to: downloads) },
+            entries: files.entries, language: Localization.shared.language, water: water, theme: Themes.current.id, selection: $selection, open: open, download: { files.download($0, to: downloads) },
             fulfil: { try await files.download($0, exactlyTo: $1) }, peek: { files.prefetch($0) }, menu: menu
         )
         .opacity(files.destination == nil ? 1 : 0.3)
@@ -168,7 +168,7 @@ struct FilesPanel: View {
             Button { chooseFiles() } label: { Label(tr("上传"), systemImage: "arrow.up") }
                 .buttonStyle(.secondary).disabled(files.path.isEmpty || files.destination != nil).accessibilityIdentifier("files.upload")
             Button { files.download(selected, to: downloads) } label: { Label(tr("下载"), systemImage: "arrow.down") }
-                .buttonStyle(JellyButton(tier: selection.isEmpty ? .secondary : .primary)).disabled(selection.isEmpty).accessibilityIdentifier("files.download")
+                .buttonStyle(ThemeButton(tier: selection.isEmpty ? .secondary : .primary)).disabled(selection.isEmpty).accessibilityIdentifier("files.download")
             Spacer()
             Text(selection.isEmpty ? tr("{0} 项", files.entries.count) : tr("选中 {0} 项", selection.count))
                 .font(Typeface.figure(11, .regular)).foregroundStyle(Palette.inkFaint)

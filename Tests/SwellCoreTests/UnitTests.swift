@@ -401,6 +401,7 @@ final class PreferencesTests: XCTestCase {
         let options = Preferences()
         XCTAssertFalse(options.showsAddress)
         XCTAssertFalse(options.blinksCursor)
+        XCTAssertEqual(options.theme, "mac")
         XCTAssertTrue(options.hoversAddress && options.rightClickCopies && options.autoHidesPanels)
         XCTAssertEqual(options.look, .system)
         XCTAssertEqual(options.terminalLook, .app)
@@ -415,6 +416,21 @@ final class PreferencesTests: XCTestCase {
         XCTAssertFalse(options.autoHidesPanels)
         XCTAssertTrue(options.rightClickCopies)
         XCTAssertEqual(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(options)), options)
+    }
+
+    /// 有主题之前就在用的人，升级后界面不能自己变样；新用户用默认的。
+    @MainActor
+    func testOldUsersKeepTheirLook() async throws {
+        let before = try JSONDecoder().decode(Preferences.self, from: Data(#"{"look":"dark"}"#.utf8))
+        XCTAssertEqual(before.theme, "stream")
+
+        for (servers, theme) in [([Server(address: "a")], "stream"), ([], "mac")] {
+            let config = Locked(SwellConfig())
+            config.with { $0.servers = servers }
+            let library = ServerLibrary(storage: ConfigStorage(load: { config.with { $0 } }, save: { _ in }, setAside: { URL(fileURLWithPath: "/") }))
+            await library.load()
+            XCTAssertEqual(library.preferences.theme, theme)
+        }
     }
 
     func testDefaultKeyIsOneThatExists() throws {

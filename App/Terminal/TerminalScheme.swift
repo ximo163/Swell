@@ -1,7 +1,7 @@
 import SwellCore
 import SwiftUI
 
-/// 可以选的终端配色。第一种跟着服务器的颜色走，其余是大家熟悉的几套；原本和底色太近、看不见的个别颜色换成了相邻的灰。
+/// 可以选的终端配色。第一种由当前主题给出，其余是大家熟悉的几套；原本和底色太近、看不见的个别颜色换成了相邻的灰。
 struct TerminalScheme: Identifiable {
     let id: String
     let name: String
@@ -29,7 +29,7 @@ struct TerminalScheme: Identifiable {
 
     private static var dark: [TerminalScheme] {
         [
-            TerminalScheme("", tr("溪水（跟着服务器的颜色）")) { .make($0, isDark: true) },
+            TerminalScheme("", tr("跟随主题")) { Themes.current.terminal($0, isDark: true) },
             TerminalScheme(
                 "solarized-dark", "Solarized Dark", fg: 0x839496, bg: 0x002B36, caret: 0x93A1A1, selection: 0x274642,
                 [
@@ -59,7 +59,7 @@ struct TerminalScheme: Identifiable {
 
     private static var light: [TerminalScheme] {
         [
-            TerminalScheme("", tr("溪水（跟着服务器的颜色）")) { .make($0, isDark: false) },
+            TerminalScheme("", tr("跟随主题")) { Themes.current.terminal($0, isDark: false) },
             TerminalScheme(
                 "solarized-light", "Solarized Light", fg: 0x657B83, bg: 0xFDF6E3, caret: 0x586E75, selection: 0xE6DFC8,
                 [

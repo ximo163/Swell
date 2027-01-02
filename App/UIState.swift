@@ -45,12 +45,13 @@ extension HealthLevel {
         case .strained: tr("吃紧")
         }
     }
-    /// 水滴越满越紧张。颜色之外还有形状，色弱时也分得清。
+    /// 颜色之外还有形状，色弱时也分得清。
     var symbol: String {
-        switch self {
-        case .calm: "drop"
-        case .busy: "drop.halffull"
-        case .strained: "drop.fill"
+        let signs = Themes.current.signs
+        return switch self {
+        case .calm: signs.calm
+        case .busy: signs.busy
+        case .strained: signs.strained
         }
     }
 }

@@ -1,47 +1,37 @@
 import SwellCore
 import SwiftUI
 
+/// 主窗口。里面怎么摆全由主题决定，这里只管换主题、换深浅，以及盖在最上面的卡片。
 struct MainView: View {
     @Environment(Workspace.self) private var workspace
     @Environment(UIState.self) private var ui
-
     @Environment(TerminalPool.self) private var pool
 
     private var water: Tint { workspace.selectedServer?.water ?? .stream }
+    private var options: Preferences { workspace.library.preferences }
 
     var body: some View {
-        HStack(spacing: 0) {
-            Rail().frame(width: Rail.width(isWide: workspace.library.isSidebarWide))
-            content.frame(maxWidth: .infinity, maxHeight: .infinity).padding([.trailing, .bottom], 12)
-        }
-        .background { Atmosphere(water: water) }
-        .overlay { cards }
-        .environment(\.water, water)
-        .ignoresSafeArea()
-        .tint(water.colors.base)
-        .foregroundStyle(Palette.ink)
-        .font(Typeface.body())
-        .onChange(of: workspace.library.preferences.look, initial: true) { _, look in NSApp.appearance = look.appearance }
-        .onChange(of: workspace.library.preferences.blinksCursor, initial: true) { _, blinks in pool.blinksCursor = blinks }
-    }
-
-    @ViewBuilder private var content: some View {
-        switch workspace.library.state {
-        case .loading:
-            Color.clear
-        case .locked(let reason):
-            LockedPage(reason: reason)
-        case .ready:
-            if let server = workspace.selectedServer, let session = workspace.selectedSession {
-                if session.phase == .connected || !session.terminals.isEmpty {
-                    SessionView(server: server, session: session).id(server.id)
+        let theme = Themes.current
+        theme.shell()
+            .id(theme.id)
+            .overlay { cards }
+            .environment(\.water, water)
+            .ignoresSafeArea()
+            .background { Palette.canvas.ignoresSafeArea() }
+            .background { RevealAnchor() }
+            .tint(water.colors.base)
+            .foregroundStyle(Palette.ink)
+            .font(Typeface.body())
+            .frame(minWidth: theme.minWidth(workspace.library), minHeight: 480)
+            .onChange(of: options.theme, initial: true) { _, id in Themes.shared.use(id) }
+            .onChange(of: options.look, initial: true) { old, look in
+                if old != look, theme.moves.revealsLook {
+                    Reveal.run { NSApp.appearance = look.appearance }
                 } else {
-                    ServerPage(server: server, session: session).id(server.id)
+                    NSApp.appearance = look.appearance
                 }
-            } else {
-                EmptyPage()
             }
-        }
+            .onChange(of: options.blinksCursor, initial: true) { _, blinks in pool.blinksCursor = blinks }
     }
 
     @ViewBuilder private var cards: some View {
@@ -67,8 +57,32 @@ struct MainView: View {
     }
 }
 
-/// 一台服务器都没有时。
-private struct EmptyPage: View {
+/// 侧栏旁边那一大块现在该放什么：选中的服务器、一台都没有、或者配置打不开。
+struct StageSwitch<Page: View, Empty: View>: View {
+    @ViewBuilder let page: (Server, Session) -> Page
+    @ViewBuilder let empty: () -> Empty
+    @Environment(Workspace.self) private var workspace
+
+    var body: some View {
+        switch workspace.library.state {
+        case .loading:
+            Color.clear
+        case .locked(let reason):
+            LockedPage(reason: reason)
+        case .ready:
+            if let server = workspace.selectedServer, let session = workspace.selectedSession {
+                page(server, session)
+            } else {
+                empty()
+            }
+        }
+    }
+}
+
+/// 一台服务器都没有时。`style` 是点图标的手感。
+struct EmptyPage<Style: ButtonStyle>: View {
+    let style: Style
+    var iconSize: CGFloat = 156
     @Environment(UIState.self) private var ui
     @Environment(Workspace.self) private var workspace
     @State private var pokes = 0
@@ -76,18 +90,19 @@ private struct EmptyPage: View {
     var body: some View {
         VStack(spacing: 14) {
             Button { pokes += 1 } label: {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 156, height: 156)
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: iconSize, height: iconSize)
                     .nudge(pokes, amount: -0.16, anchor: .bottom)
             }
-            .buttonStyle(VesselButton()).accessibilityHidden(true)
+            .buttonStyle(style).accessibilityHidden(true)
             .onAppear { pokes += 1 }
             Text(tr("还没有服务器")).font(Typeface.title(32, .heavy))
             Text(tr("填上地址和登录方式就能连接，配置会加密保存在这台 Mac 上。")).foregroundStyle(Palette.inkSoft)
                 .multilineTextAlignment(.center)
             Button(tr("新建服务器")) { ui.newServer(in: workspace) }
-                .buttonStyle(JellyButton(tier: .primary, size: .large)).padding(.top, 12).accessibilityIdentifier("empty.new")
+                .buttonStyle(ThemeButton(tier: .primary, size: .large)).padding(.top, 12).accessibilityIdentifier("empty.new")
         }
         .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -114,5 +129,6 @@ private struct LockedPage: View {
             .padding(.top, 6)
         }
         .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

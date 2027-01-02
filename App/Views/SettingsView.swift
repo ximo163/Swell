@@ -23,9 +23,10 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             general.tabItem { Label(tr("通用"), systemImage: "gearshape") }
+            themes.tabItem { Label(tr("主题"), systemImage: "paintbrush") }
             terminal.tabItem { Label(tr("终端"), systemImage: "terminal") }
         }
-        .frame(width: 480)
+        .frame(width: 540)
         .disabled(library.state != .ready)
         .onChange(of: choice) {
             if let choice {
@@ -71,6 +72,14 @@ struct SettingsView: View {
         .formStyle(.grouped).fixedSize(horizontal: false, vertical: true)
     }
 
+    private var themes: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(tr("换主题不只是换颜色，布局、按钮和动画都会跟着换。连接不会断开。")).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 14) { ForEach(Themes.all, id: \.id) { ThemeCard(theme: $0, library: library) } }
+        }
+        .padding(20)
+    }
+
     private var terminal: some View {
         Form {
             Section {
@@ -101,6 +110,36 @@ struct SettingsView: View {
             }
             TerminalSample(theme: TerminalScheme.theme(library.preferences[keyPath: path], isDark: isDark, water: workspace.selectedServer?.water ?? .stream))
         }
+    }
+}
+
+/// 一个主题：缩略图、名字、一句话。
+private struct ThemeCard: View {
+    let theme: any Theme
+    let library: ServerLibrary
+
+    var body: some View {
+        let isSelected = Themes.current.id == theme.id
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        Button { Reveal.use(theme.id, in: library) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                theme.preview().frame(height: 104).frame(maxWidth: .infinity).clipShape(shape)
+                    .overlay { shape.strokeBorder(Color(nsColor: .separatorColor)) }
+                    .padding(3)
+                    .overlay { RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.accentColor, lineWidth: isSelected ? 3 : 0) }
+                HStack(spacing: 5) {
+                    Text(theme.title).font(.system(size: 13, weight: .semibold))
+                    if isSelected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
+                }
+                .padding(.leading, 4)
+                Text(theme.summary).font(.system(size: 11)).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true).padding(.leading, 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(theme.title).accessibilityAddTraits(isSelected ? .isSelected : []).accessibilityIdentifier("theme.\(theme.id)")
     }
 }
 

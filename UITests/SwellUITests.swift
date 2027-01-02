@@ -54,6 +54,30 @@ final class SwellUITests: XCTestCase {
         app.typeKey("v", modifierFlags: .command)
     }
 
+    /// 分段选择里的一格：系统的是单选按钮，别的主题画的是按钮。
+    private func segment(_ title: String) -> XCUIElement {
+        let radio = app.radioButtons[title].firstMatch
+        return radio.exists ? radio : app.buttons[title].firstMatch
+    }
+
+    /// 在设置里换主题，然后关掉设置。
+    private func pick(_ theme: String) {
+        app.typeKey(",", modifierFlags: .command)
+        wait("language")
+        app.buttons["主题"].firstMatch.click()
+        wait("theme.\(theme)").click()
+        Thread.sleep(forTimeInterval: 1.2)
+        closeSettings()
+    }
+
+    private func closeSettings() {
+        // 设置窗口没有最小化按钮，靠标识找它自己的关闭按钮。
+        for window in app.windows.allElementsBoundByIndex where window.descendants(matching: .any).matching(identifier: "theme.mac").firstMatch.exists {
+            window.buttons[XCUIIdentifierCloseWindow].firstMatch.click()
+            return
+        }
+    }
+
     private func connectAndTrust() {
         wait("connect").click()
         // 第一次连接会问指纹；已经信任过就不会问。
@@ -65,7 +89,7 @@ final class SwellUITests: XCTestCase {
         wait("bar.files", 30)
     }
 
-    /// CI 按编号逐个跑，中间会切换系统设置：1 主流程，2 深色和英文，3 动画，4 和访达互拖，5 两台服务器抢同一个端口，6 文件夹、预先配好的转发、右键复制、选项。
+    /// CI 按编号逐个跑，中间会切换系统设置：1 主流程，2 深色和英文，3 动画，4 和访达互拖，5 两台服务器抢同一个端口，6 文件夹、预先配好的转发、右键复制、选项，7 空闲开销，8 三个主题。除了 7 和 8，都用新用户默认的“原生”主题。
     func test1MainFlow() throws {
         launch(language: "zh-Hans")
         wait("empty.new")
@@ -76,7 +100,7 @@ final class SwellUITests: XCTestCase {
         fill("port", env["SWELL_TEST_PORT"] ?? "2222")
         fill("user", env["SWELL_TEST_USER"] ?? "swelltest")
         fill("name", "山涧")
-        app.buttons["密码"].firstMatch.click()
+        segment("密码").click()
         fill("password", env["SWELL_TEST_PASSWORD"] ?? "")
         shoot("02-editor")
         wait("save").click()
@@ -200,10 +224,10 @@ final class SwellUITests: XCTestCase {
         fill("name", "云岭")
         element("tint.wisteria").click()
         Thread.sleep(forTimeInterval: 1)
-        app.buttons["跳板机"].firstMatch.click()
+        segment("跳板机").click()
         Thread.sleep(forTimeInterval: 1.2)
         shoot("16-editor-color")
-        app.buttons["直连"].firstMatch.click()
+        segment("直连").click()
         Thread.sleep(forTimeInterval: 0.8)
         element("save").click()
         Thread.sleep(forTimeInterval: 1.5)
@@ -309,9 +333,9 @@ final class SwellUITests: XCTestCase {
         fill("port", env["SWELL_TEST_PORT"] ?? "2222")
         fill("user", env["SWELL_TEST_USER"] ?? "swelltest")
         fill("name", "预配")
-        app.buttons["密码"].firstMatch.click()
+        segment("密码").click()
         fill("password", env["SWELL_TEST_PASSWORD"] ?? "")
-        app.buttons["端口转发"].firstMatch.click()
+        segment("端口转发").click()
         fill("forward.listen", "24001")
         fill("forward.target", env["SWELL_TEST_PORT"] ?? "2222")
         element("forward.note").click()
@@ -417,9 +441,60 @@ final class SwellUITests: XCTestCase {
         app.terminate()
     }
 
+    /// 三个主题走一遍：换的时候连接不断，每个主题里主要的东西都能用。外面在录屏。
+    func test8Themes() throws {
+        launch(language: "zh-Hans")
+        wait("server.山涧").click()
+        pick("mac")
+        // 回车就是默认按钮。
+        wait("connect")
+        app.activate()
+        app.typeKey(.return, modifierFlags: [])
+        wait("bar.files", 30)
+        for (index, theme) in ["mac", "fluid", "stream"].enumerated() {
+            pick(theme)
+            let number = 40 + index * 6
+            XCTAssertTrue(element("bar.files").waitForExistence(timeout: 5), "换主题不能断开连接")
+            shoot("\(number)-\(theme)-terminal")
+            for (offset, panel) in ["health", "forwards", "files"].enumerated() {
+                wait("bar.\(panel)").click()
+                wait("panel.close")
+                shoot("\(number + 1 + offset)-\(theme)-\(panel)")
+            }
+            element("panel.close").click()
+            XCTAssertTrue(element("panel.close").waitForNonExistence(timeout: 5))
+            element("server.云岭").click()
+            Thread.sleep(forTimeInterval: 1)
+            shoot("\(number + 4)-\(theme)-server")
+            element("sidebar.new").click()
+            wait("address")
+            shoot("\(number + 5)-\(theme)-editor")
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(element("address").waitForNonExistence(timeout: 5), "按 Esc 要能关掉卡片")
+            if theme == "fluid" {
+                // 换深浅，再删一台，看揭开和碎屑。
+                element("look.toggle").click()
+                Thread.sleep(forTimeInterval: 1.5)
+                shoot("58-fluid-other-look")
+                element("look.toggle").click()
+                Thread.sleep(forTimeInterval: 1.5)
+                element("server.山涧 副本").rightClick()
+                app.menuItems["删除…"].firstMatch.click()
+                wait("confirm").click()
+                XCTAssertTrue(element("server.山涧 副本").waitForNonExistence(timeout: 5))
+                Thread.sleep(forTimeInterval: 1)
+            }
+            element("server.山涧").click()
+            wait("bar.files")
+            Thread.sleep(forTimeInterval: 1)
+        }
+        app.terminate()
+    }
+
     /// 连上两台，什么都不做。开销由 scripts/idle.sh 从外面量。
     func test7Idle() throws {
         launch(language: "zh-Hans")
+        if let theme = env["SWELL_IDLE_THEME"] { pick(theme) }
         // 前面的用例留下了配置就直接用，单独跑时自己建一台。
         let first = element("empty.new")
         if first.waitForExistence(timeout: 4) {
@@ -428,7 +503,7 @@ final class SwellUITests: XCTestCase {
             fill("port", env["SWELL_TEST_PORT"] ?? "2222")
             fill("user", env["SWELL_TEST_USER"] ?? "swelltest")
             fill("name", "山涧")
-            app.buttons["密码"].firstMatch.click()
+            segment("密码").click()
             fill("password", env["SWELL_TEST_PASSWORD"] ?? "")
             element("save").click()
         }
@@ -440,7 +515,7 @@ final class SwellUITests: XCTestCase {
         }
         wait("server.山涧 副本").click()
         connectAndTrust()
-        shoot("70-idle")
+        shoot("70-idle-\(env["SWELL_IDLE_THEME"] ?? "")")
         Thread.sleep(forTimeInterval: 55)
         XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
         Thread.sleep(forTimeInterval: 45)

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 左侧的服务器。窄的是一列水罐，宽的是带名字和搜索的列表；文件夹在两种样子里都能展开收起。
 /// 水位是它现在有多忙，不用点开就看得到全部。
-struct Rail: View {
+struct StreamRail: View {
     @Environment(Workspace.self) private var workspace
     @Environment(UIState.self) private var ui
     @State private var query = ""
@@ -35,7 +35,7 @@ struct Rail: View {
                 .animation(Motion.bubbleY, value: library.outline.map(\.id))
             }
             .scrollIndicators(.never)
-            .dropDestination(for: String.self) { items, _ in move(items, into: nil) }
+            .dropDestination(for: String.self) { items, _ in library.drop(items, into: nil) }
             tools
         }
         .onChange(of: isWide) { query = "" }
@@ -45,7 +45,7 @@ struct Rail: View {
         switch row {
         case .folder(let folder, let depth):
             FolderRow(folder: folder, depth: depth, isWide: isWide)
-                .dropDestination(for: String.self) { items, _ in move(items, into: folder.id) }
+                .dropDestination(for: String.self) { items, _ in library.drop(items, into: folder.id) }
         case .server(let server, let depth):
             if isWide {
                 WideServer(server: server, session: workspace.session(server.id), depth: depth, place: "")
@@ -57,12 +57,6 @@ struct Rail: View {
                     .background { if depth > 0 { Palette.ink.opacity(0.05) } }
             }
         }
-    }
-
-    private func move(_ items: [String], into folder: UUID?) -> Bool {
-        let ids = items.compactMap(UUID.init(uuidString:))
-        withAnimation(Motion.bubbleY) { for id in ids { library.move(id, into: folder) } }
-        return !ids.isEmpty
     }
 
     private var search: some View {
@@ -110,7 +104,6 @@ private struct FolderRow: View {
     let depth: Int
     let isWide: Bool
     @Environment(Workspace.self) private var workspace
-    @Environment(UIState.self) private var ui
     @State private var isHovering = false
 
     private var library: ServerLibrary { workspace.library }
@@ -125,7 +118,7 @@ private struct FolderRow: View {
             .onHover { isHovering = $0 }
             .help(library.path(of: folder.id))
             .accessibilityLabel("\(folder.name), \(amount)").accessibilityIdentifier("folder.\(folder.name)")
-            .contextMenu { menu }
+            .contextMenu { FolderMenu(folder: folder) }
             .draggable(folder.id.uuidString)
     }
 
@@ -136,7 +129,7 @@ private struct FolderRow: View {
             Image(systemName: isOpen ? "folder" : "folder.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.inkSoft)
             Text(folder.name).font(Typeface.title(13)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 4)
-            if live > 0, !isOpen { dot }
+            if live > 0, !isOpen { LiveDot() }
             Text("\(count)").font(Typeface.figure(11)).foregroundStyle(Palette.inkFaint)
         }
         .padding(.leading, 8 + CGFloat(depth) * 14).padding(.trailing, 10)
@@ -151,7 +144,7 @@ private struct FolderRow: View {
             Image(systemName: isOpen ? "folder" : "folder.fill").font(.system(size: 20, weight: .semibold)).foregroundStyle(Palette.inkSoft)
                 .frame(width: 52, height: 40)
                 .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.ink.opacity(isHovering ? 0.12 : 0.07)) }
-                .overlay(alignment: .topTrailing) { if live > 0, !isOpen { dot.padding(5) } }
+                .overlay(alignment: .topTrailing) { if live > 0, !isOpen { LiveDot().padding(5) } }
             Text(folder.name).font(Typeface.title(11, .semibold)).foregroundStyle(Palette.inkSoft).lineLimit(1).truncationMode(.middle)
                 .frame(maxWidth: 82)
         }
@@ -161,52 +154,7 @@ private struct FolderRow: View {
         .contentShape(Rectangle())
     }
 
-    /// 收起来的文件夹里有连着的服务器。
-    private var dot: some View { Circle().fill(Palette.calm).frame(width: 8, height: 8).accessibilityLabel(tr("已连接")) }
-
-    private func toggle() {
-        var changed = folder
-        changed.isCollapsed = isOpen
-        withAnimation(Motion.bubbleY) { library.save(changed) }
-    }
-
-    @ViewBuilder private var menu: some View {
-        Button(tr("新建服务器")) { ui.newServer(in: workspace, folder: folder.id) }
-        Button(tr("新建文件夹")) { ui.naming = .init(parentID: folder.id) }
-        Divider()
-        Button(tr("改名…")) { ui.naming = .init(id: folder.id, name: folder.name) }
-        Menu(tr("移到文件夹")) {
-            PlaceButtons(isHere: { folder.parentID == $0 }, canGo: { library.canMove(folder.id, into: $0) }) { library.move(folder.id, into: $0) }
-        }
-        Button(tr("上移")) { library.move(folder.id, by: -1) }
-        Button(tr("下移")) { library.move(folder.id, by: 1) }
-        Divider()
-        Button(tr("删除…"), role: .destructive) {
-            ui.confirmation = .init(
-                title: tr("删除文件夹「{0}」？", folder.name), message: tr("里面的服务器不会删掉，会移到上一层。"), action: tr("删除")
-            ) { library.removeFolder(folder.id) }
-        }
-    }
-}
-
-/// “移到文件夹”菜单里的每一处。
-private struct PlaceButtons: View {
-    let isHere: (UUID?) -> Bool
-    var canGo: (UUID) -> Bool = { _ in true }
-    let go: (UUID?) -> Void
-    @Environment(Workspace.self) private var workspace
-
-    var body: some View {
-        Button(tr("最外层")) { go(nil) }.disabled(isHere(nil))
-        ForEach(workspace.library.places) { place in
-            Button(workspace.library.path(of: place.id)) { go(place.id) }.disabled(isHere(place.id) || !canGo(place.id))
-        }
-    }
-}
-
-extension ServerLibrary {
-    /// 全部文件夹，按完整路径排，给菜单和下拉框用。
-    var places: [SwellCore.Folder] { folders.sorted { path(of: $0.id).localizedStandardCompare(path(of: $1.id)) == .orderedAscending } }
+    private func toggle() { withAnimation(Motion.bubbleY) { library.toggle(folder) } }
 }
 
 // MARK: - 服务器
@@ -223,7 +171,6 @@ private struct WideServer: View {
     @State private var pokes = 0
 
     private var isSelected: Bool { workspace.selection == server.id }
-    private var isLive: Bool { session.phase == .connected || session.phase == .connecting }
 
     var body: some View {
         Button {
@@ -258,7 +205,7 @@ private struct WideServer: View {
         .help(server.tip(workspace.library.preferences))
         .accessibilityLabel("\(server.title), \(session.phase.title)").accessibilityIdentifier("server.\(server.title)")
         .overlay(alignment: .trailing) {
-            if isLive, isHovering {
+            if session.isLive, isHovering {
                 Button { session.disconnect() } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .black)) }
                     .buttonStyle(.quiet).help(tr("断开连接")).accessibilityLabel(tr("断开连接")).padding(.trailing, 12)
             }
@@ -266,48 +213,6 @@ private struct WideServer: View {
         .onHover { isHovering = $0 }
         .contextMenu { ServerMenu(server: server, session: session) }
         .draggable(server.id.uuidString)
-    }
-}
-
-extension Server {
-    /// 侧栏的悬停提示。用户关掉了悬停显示地址，这里也不显示。
-    func tip(_ preferences: Preferences) -> String { preferences.hoversAddress ? "\(title)\n\(subtitle)" : title }
-}
-
-/// 右键菜单，宽窄两种样子共用。
-private struct ServerMenu: View {
-    let server: Server
-    let session: Session
-    @Environment(Workspace.self) private var workspace
-    @Environment(UIState.self) private var ui
-
-    var body: some View {
-        if session.phase == .connected || session.phase == .connecting {
-            Button(tr("断开连接")) { session.disconnect() }
-        } else {
-            Button(tr("连接")) {
-                workspace.selection = server.id
-                session.connect()
-            }
-        }
-        Button(tr("编辑…")) { ui.editing = server }
-        Button(tr("复制一份")) {
-            var copy = server
-            copy.id = UUID()
-            copy.name = tr("{0} 副本", server.title)
-            copy.tint = Tint.suggestion(for: workspace.library.servers)
-            workspace.library.save(copy)
-        }
-        Divider()
-        Menu(tr("移到文件夹")) {
-            PlaceButtons(isHere: { server.folderID == $0 }) { workspace.library.move(server.id, into: $0) }
-            Divider()
-            Button(tr("新建文件夹…")) { ui.naming = .init(server: server.id) }
-        }
-        Button(tr("上移")) { workspace.library.move(server.id, by: -1) }
-        Button(tr("下移")) { workspace.library.move(server.id, by: 1) }
-        Divider()
-        Button(tr("删除…"), role: .destructive) { ui.confirmRemoval(of: server, in: workspace) }
     }
 }
 
@@ -319,8 +224,6 @@ private struct RailItem: View {
     @Environment(Workspace.self) private var workspace
     @State private var isHovering = false
     @State private var pokes = 0
-
-    private var isLive: Bool { session.phase == .connected || session.phase == .connecting }
 
     var body: some View {
         Button(action: select) {
@@ -381,7 +284,7 @@ private struct RailItem: View {
     }
 
     @ViewBuilder private var close: some View {
-        if isLive, isHovering {
+        if session.isLive, isHovering {
             Button { session.disconnect() } label: {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .black)).foregroundStyle(Palette.inkSoft)
                     .frame(width: 20, height: 20)
@@ -389,33 +292,6 @@ private struct RailItem: View {
             }
             .buttonStyle(.plain).help(tr("断开连接")).accessibilityLabel(tr("断开连接"))
             .transition(.scale.animation(Motion.leading))
-        }
-    }
-}
-
-extension Server {
-    /// 罐子上的那个字。
-    var initial: String { String(title.prefix(1)).uppercased() }
-}
-
-extension Session.Phase {
-    var title: String {
-        switch self {
-        case .idle: tr("未连接")
-        case .connecting: tr("正在连接")
-        case .connected: tr("已连接")
-        case .failed: tr("连接失败")
-        case .lost: tr("连接断开了")
-        }
-    }
-}
-
-extension HealthSample {
-    func value(of metric: HealthMetric) -> Double? {
-        switch metric {
-        case .cpu: cpu
-        case .memory: memory
-        case .disk: disk
         }
     }
 }
@@ -436,32 +312,5 @@ extension Session {
     var stir: CGFloat {
         if phase == .connecting { return 1.3 }
         return 0.22 + 0.7 * CGFloat(health.sample?.cpu ?? 0)
-    }
-
-    var mark: (symbol: String, color: Color)? {
-        switch phase {
-        case .failed, .lost: return ("xmark", Palette.strained)
-        case .connected:
-            guard let level = health.sample?.level, level > .calm else { return nil }
-            return ("exclamationmark", Palette.level(level))
-        case .idle, .connecting: return nil
-        }
-    }
-}
-
-extension UIState {
-    func newServer(in workspace: Workspace, folder: UUID? = nil) {
-        editing = Server(tint: Tint.suggestion(for: workspace.library.servers), folderID: folder)
-    }
-
-    func confirmRemoval(of server: Server, in workspace: Workspace) {
-        let users = workspace.library.dependents(of: server.id).map(\.title)
-        confirmation = Confirmation(
-            title: tr("删除「{0}」？", server.title),
-            message: users.isEmpty
-                ? tr("保存的地址、密码和转发规则会一起删掉，不能恢复。")
-                : tr("{0} 正用它当跳板机，删掉后要重新选线路。", users.joined(separator: tr("、"))),
-            action: tr("删除")
-        ) { workspace.removeServer(server.id) }
     }
 }

@@ -1,0 +1,97 @@
+import AppKit
+import QuartzCore
+import SwellCore
+import SwiftUI
+
+/// 换主题的过场：先把旧样子拍下来盖在上面，换好之后从点的地方开一个圆洞，新样子从洞里露出来。
+@MainActor
+enum Reveal {
+    /// 主窗口。
+    fileprivate(set) static weak var window: NSWindow?
+
+    static func use(_ id: String, in library: ServerLibrary) {
+        guard Themes.current.id != id else { return }
+        run {
+            Themes.shared.use(id)
+            library.setPreferences { $0.theme = id }
+        }
+    }
+
+    /// `change` 里把界面换成新的。
+    static func run(_ change: () -> Void) {
+        guard let window, window.isVisible, !window.isMiniaturized, let content = window.contentView,
+            let picture = content.bitmapImageRepForCachingDisplay(in: content.bounds)
+        else { return change() }
+        content.cacheDisplay(in: content.bounds, to: picture)
+
+        let cover = Cover(frame: content.bounds)
+        cover.autoresizingMask = [.width, .height]
+        cover.wantsLayer = true
+        cover.layer?.contents = picture.cgImage
+        cover.layer?.contentsGravity = .resize
+        cover.layer?.zPosition = 1000
+        content.addSubview(cover)
+        change()
+
+        let pointer = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+        // 先让新界面排好再揭开。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { open(cover, from: cover.convert(pointer, from: nil)) }
+    }
+
+    private static func open(_ cover: NSView, from point: CGPoint) {
+        guard let layer = cover.layer else { return cover.removeFromSuperview() }
+        let area = cover.bounds
+        // 在设置窗口里点的时候，落点可能在主窗口外面。
+        let center = CGPoint(x: min(max(point.x, area.minX), area.maxX), y: min(max(point.y, area.minY), area.maxY))
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { cover.removeFromSuperview() }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 1
+            fade.toValue = 0
+            fade.duration = 0.2
+            layer.opacity = 0
+            layer.add(fade, forKey: "fade")
+        } else {
+            let reach = [CGPoint(x: area.minX, y: area.minY), CGPoint(x: area.maxX, y: area.minY), CGPoint(x: area.minX, y: area.maxY), CGPoint(x: area.maxX, y: area.maxY)]
+                .map { hypot($0.x - center.x, $0.y - center.y) }.max() ?? 0
+            func hole(_ radius: CGFloat) -> CGPath {
+                let path = CGMutablePath()
+                path.addRect(area)
+                path.addEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+                return path
+            }
+            let mask = CAShapeLayer()
+            mask.frame = area
+            mask.fillRule = .evenOdd
+            mask.path = hole(reach)
+            layer.mask = mask
+            let grow = CABasicAnimation(keyPath: "path")
+            grow.fromValue = hole(1)
+            grow.toValue = hole(reach)
+            grow.duration = 0.6
+            grow.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            mask.add(grow, forKey: "path")
+        }
+        CATransaction.commit()
+    }
+
+    /// 只是一张画，点击照常落到下面。
+    private final class Cover: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+/// 垫在主界面下面，记住它在哪个窗口里。
+struct RevealAnchor: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Anchor() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Anchor: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { Reveal.window = window }
+        }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}

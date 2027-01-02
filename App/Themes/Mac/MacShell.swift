@@ -341,7 +341,7 @@ private struct MacSession: View {
                     .sessionNotes(server, session, isDropping: isDropping)
                     .padding(.trailing, pushes ? Self.inspector : 0)
                     .overlay(alignment: .trailing) { if panel == .files { inspector } }
-                    .overlay(alignment: .topLeading) { if let panel, panel != .files { popover(panel) } }
+                    .overlay { popover }
             }
         }
         .coordinateSpace(.named("mac.session"))
@@ -373,27 +373,33 @@ private struct MacSession: View {
             .onExitCommand { ui.panel = nil }
     }
 
-    private func popover(_ panel: UIState.Panel) -> some View {
+    private var popover: some View {
+        let panel = self.panel == .files ? nil : self.panel
         let width: CGFloat = panel == .forwards ? 380 : 320
-        let middle = anchors[panel] ?? room / 2
+        let middle = panel.flatMap { anchors[$0] } ?? room / 2
         let left = min(max(middle - width / 2, 8), max(room - width - 8, 8))
-        return PanelContent(panel: panel, server: server, session: session)
-            .frame(width: width)
-            .modifier(MacPopover(arrow: middle - left))
-            .background { if panel.hidesOnOutsideClick(workspace.library.preferences) { OutsideClick { ui.panel = nil } } }
-            .onExitCommand { ui.panel = nil }
-            .offset(x: left, y: -4)
-            .padding(.bottom, 12)
-            .id(panel)
-            .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.12))))
+        let fade = PanelCurve.easeOut(0.12), pop = PanelCurve.smooth(0.16)
+        return LayerPanel(
+            shown: panel.map { AnyHashable($0) },
+            motion: PanelMotion(
+                enter: .init(pose: { _ in .scaled(0.94, 0.94, around: CGPoint(x: left + width / 2, y: -4)) }, x: pop, y: pop, opacity: pop),
+                leave: .init(pose: { _ in PanelPose(opacity: 0) }, x: fade, y: fade, opacity: fade)),
+            alignment: .topLeading, insets: EdgeInsets(top: -4, leading: left, bottom: 12, trailing: 0)
+        ) {
+            if let panel {
+                PanelContent(panel: panel, server: server, session: session)
+                    .frame(width: width)
+                    .modifier(MacPopover(arrow: middle - left))
+                    .background { if panel.hidesOnOutsideClick(workspace.library.preferences) { OutsideClick { ui.panel = nil } } }
+                    .onExitCommand { ui.panel = nil }
+            }
+        }
     }
 }
 
 /// 带箭头的小窗，照系统的 popover 画。
 private struct MacPopover: ViewModifier {
     let arrow: CGFloat
-    @State private var isShown = false
-    @Environment(\.accessibilityReduceMotion) private var still
 
     func body(content: Content) -> some View {
         let shape = Outline(arrow: arrow)
@@ -403,9 +409,6 @@ private struct MacPopover: ViewModifier {
                 shape.fill(Palette.card).overlay { shape.stroke(Palette.hairline) }
                     .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
             }
-            .geometryGroup()
-            .scaleEffect(isShown || still ? 1 : 0.94, anchor: .top).opacity(isShown ? 1 : 0)
-            .onAppear { withAnimation(.smooth(duration: 0.16)) { isShown = true } }
     }
 
     private struct Outline: Shape {

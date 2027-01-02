@@ -90,7 +90,7 @@ final class SwellUITests: XCTestCase {
         wait("bar.files", 30)
     }
 
-    /// CI 按编号逐个跑，中间会切换系统设置：1 主流程，2 深色和英文，3 动画，4 和访达互拖，5 两台服务器抢同一个端口，6 文件夹、预先配好的转发、右键复制、选项，7 空闲开销，8 三个主题。除了 7 和 8，都用新用户默认的“原生”主题。
+    /// CI 按编号逐个跑，中间会切换系统设置：1 主流程，2 深色和英文，3 动画，4 和访达互拖，5 两台服务器抢同一个端口，6 文件夹、预先配好的转发、右键复制、选项，7 空闲开销，8 三个主题，9 反复点击的开销。除了 7 到 9，都用新用户默认的“原生”主题。
     func test1MainFlow() throws {
         launch(language: "zh-Hans")
         wait("empty.new")
@@ -509,6 +509,12 @@ final class SwellUITests: XCTestCase {
                 }
             }
             wait("file.typed-\(theme)")
+            // 面板开着时，旁边露出来的终端照常能点、能打字。
+            element("terminal").coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.8)).click()
+            app.typeText("touch beside-\(theme)\n")
+            Thread.sleep(forTimeInterval: 1)
+            app.buttons["刷新"].firstMatch.click()
+            wait("file.beside-\(theme)")
             element("panel.close").click()
             XCTAssertTrue(element("panel.close").waitForNonExistence(timeout: 5))
             element("server.云岭").click()
@@ -587,6 +593,45 @@ final class SwellUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 55)
         XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
         Thread.sleep(forTimeInterval: 45)
+        app.terminate()
+    }
+
+    /// 连上一台、文件夹里放六台，把“健康”按钮和文件夹那一行的位置交给 scripts/toggle.sh，由它从外面反复点。
+    func test9Toggle() throws {
+        launch(language: "zh-Hans")
+        if let theme = env["SWELL_IDLE_THEME"] { pick(theme) }
+        let first = element("empty.new")
+        if first.waitForExistence(timeout: 4) {
+            first.click()
+            fill("address", "127.0.0.1")
+            fill("port", env["SWELL_TEST_PORT"] ?? "2222")
+            fill("user", env["SWELL_TEST_USER"] ?? "swelltest")
+            fill("name", "山涧")
+            segment("密码").click()
+            fill("password", env["SWELL_TEST_PASSWORD"] ?? "")
+            element("save").click()
+        }
+        if !element("folder.折叠").waitForExistence(timeout: 2) {
+            wait("server.山涧").rightClick()
+            app.menuItems["移到文件夹"].firstMatch.click()
+            app.menuItems["新建文件夹…"].firstMatch.click()
+            wait("folder.name").click()
+            paste("折叠")
+            element("folder.save").click()
+            wait("folder.折叠")
+            for _ in 0..<5 {
+                wait("server.山涧").rightClick()
+                app.menuItems["复制一份"].firstMatch.click()
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
+        wait("server.山涧").click()
+        connectAndTrust()
+        Thread.sleep(forTimeInterval: 3)
+        let health = element("bar.health").frame, folder = element("folder.折叠").frame
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("at \(Int(health.midX)) \(Int(health.midY)) \(Int(folder.midX)) \(Int(folder.midY))", forType: .string)
+        Thread.sleep(forTimeInterval: 55)
         app.terminate()
     }
 

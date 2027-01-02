@@ -18,17 +18,9 @@ struct Atmosphere: View {
     }
 }
 
-/// 从按钮里冒出来的面板，盖在终端上面，不挤压终端。
-/// 横向先弹到位，纵向软一点、晚半拍，所以先宽后长，晃一下才停。
+/// 冒出来的面板的底板。怎么冒出来见 `StreamSession.panel`。
 struct Bubble<Content: View>: View {
-    /// 从哪里冒出来，对准打开它的那个按钮。
-    var anchor: UnitPoint
     @ViewBuilder var content: Content
-    @State private var width: CGFloat = 0.45
-    /// 高度起点高一些：整块面板冲过头太多会跑出窗口。
-    @State private var height: CGFloat = 0.7
-    @State private var opacity = 0.0
-    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -40,17 +32,6 @@ struct Bubble<Content: View>: View {
                     .shadow(color: .black.opacity(0.14), radius: 2, y: 1)
                     .shadow(color: .black.opacity(0.34), radius: 28, y: 14)
             }
-            // 面板和里面的内容作为一个整体动，不加的话各算各的位移。
-            .geometryGroup()
-            .scaleEffect(x: still ? 1 : width, y: still ? 1 : height, anchor: anchor)
-            .opacity(opacity)
-            .onAppear {
-                withAnimation(.easeOut(duration: 0.1)) { opacity = 1 }
-                withAnimation(Motion.bubbleX) { width = 1 }
-                withAnimation(Motion.bubbleY) { height = 1 }
-            }
-            .transition(.asymmetric(
-                insertion: .identity, removal: .scale(scale: still ? 1 : 0.4, anchor: anchor).combined(with: .opacity).animation(.easeIn(duration: 0.13))))
     }
 }
 

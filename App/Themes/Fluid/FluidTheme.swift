@@ -27,8 +27,8 @@ struct FluidTheme: Theme {
 
     /// 快起慢停，几乎不冲过头；随时可以被下一个动作接走。
     static let glide = Animation.spring(response: 0.38, dampingFraction: 0.86)
-    /// 收起和展开：一天要点很多次，要干脆。
-    static let fold = Animation.spring(response: 0.22, dampingFraction: 0.95)
+    /// 收起和展开：和 `glide` 一样的手感，快一些，一天要点很多次。
+    static let fold = Animation.spring(response: 0.28, dampingFraction: 0.86)
     /// 小东西松手时弹一下。
     static let pop = Animation.spring(response: 0.3, dampingFraction: 0.58)
     private static let motion = Moves(
@@ -313,8 +313,6 @@ struct FluidAvatar: View {
 private struct FluidGauges: View {
     let readings: [Reading]
     let tint: Tint
-    @State private var isDrawn = false
-    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -322,9 +320,9 @@ private struct FluidGauges: View {
                 let color = reading.level == .calm ? tint.colors.base : Palette.level(reading.level)
                 VStack(spacing: 4) {
                     ZStack {
-                        Circle().stroke(Palette.ink.opacity(0.08), lineWidth: 7)
-                        Circle().trim(from: 0, to: isDrawn || still ? reading.value ?? 0 : 0)
-                            .stroke(color, style: StrokeStyle(lineWidth: 7, lineCap: .round)).rotationEffect(.degrees(-90))
+                        LayerRing(
+                            value: reading.value ?? 0, color: color, track: Palette.ink.opacity(0.08), lineWidth: 7,
+                            curve: .spring(response: 0.6, dampingFraction: 0.85))
                         Text(Format.percent(reading.value)).font(Typeface.figure(16, .heavy))
                     }
                     .frame(width: 74, height: 74).padding(.bottom, 4)
@@ -335,7 +333,6 @@ private struct FluidGauges: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        .onAppear { withAnimation(Motion.fill) { isDrawn = true } }
     }
 }
 

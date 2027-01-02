@@ -122,6 +122,12 @@ jobs:
           # 动画开着量，和用户平时用的一样。
           defaults write com.apple.universalaccess reduceMotion -bool false
           bash scripts/idle.sh
+      - name: 反复点击时的开销
+        timeout-minutes: 12
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          defaults write com.apple.universalaccess reduceMotion -bool false
+          bash scripts/toggle.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

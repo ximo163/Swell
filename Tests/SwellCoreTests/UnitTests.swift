@@ -526,6 +526,10 @@ final class FolderTests: XCTestCase {
         slow.finishSaving()
         XCTAssertEqual(saved.with { $0.fontSize }, 28)
         XCTAssertLessThanOrEqual(times.with { $0 }, 3)
+        let before = times.with { $0 }
+        slow.setFontSize(28)
+        slow.finishSaving()
+        XCTAssertEqual(times.with { $0 }, before, "内容没变就不写")
     }
 
     /// 所在的文件夹不见了，服务器要回到最外层，不能跟着消失。

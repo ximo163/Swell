@@ -103,7 +103,7 @@ private struct FluidList: View {
                     } else {
                         VStack(spacing: 2) {
                             ForEach(library.outline) { row in
-                                line(row).transition(.asymmetric(insertion: .opacity, removal: leaving(row)))
+                                line(row).transition(.asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: leaving(row)))
                             }
                         }
                         .transition(.identity)
@@ -125,7 +125,7 @@ private struct FluidList: View {
 
     /// 真的删掉了才散成碎屑；只是收进文件夹的，马上让开。
     private func leaving(_ row: OutlineRow) -> AnyTransition {
-        guard row.id == ui.leaving else { return .opacity.animation(.easeOut(duration: 0.1)) }
+        guard row.id == ui.leaving else { return .opacity.animation(.linear(duration: 0.18)) }
         return .modifier(active: Dissolve(progress: 1), identity: Dissolve(progress: 0)).animation(.linear(duration: 0.9))
     }
 
@@ -509,19 +509,26 @@ private struct FluidSession: View {
 
     /// 抽屉从右边推进来。已经开着时换一个，只有里面的内容横着滑，抽屉自己变大变小。
     private var drawer: some View {
-        ZStack(alignment: .topTrailing) {
+        // 和 `FluidTheme.glide` 是同一条弹簧。
+        let glide = PanelCurve.spring(response: 0.38, dampingFraction: 0.86)
+        func leg(_ distance: @escaping (CGRect) -> CGFloat) -> PanelMotion.Leg {
+            .init(pose: { PanelPose(x: distance($0), opacity: 0) }, x: glide, y: glide, opacity: glide)
+        }
+        let margin: CGFloat = 12
+        return LayerPanel(
+            shown: panel.map { _ in "drawer" },
+            motion: PanelMotion(enter: leg { _ in FluidDrawer.width(panel) + margin * 2 }, leave: leg { $0.width + margin * 2 }),
+            insets: EdgeInsets(top: margin, leading: margin, bottom: margin, trailing: margin), clips: true
+        ) {
             if let panel {
                 let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
                 FluidDrawer(panel: panel, server: server, session: session)
                     .clipShape(shape)
                     .background { shape.fill(Palette.card).shadow(color: .black.opacity(0.22), radius: 22, y: 8) }
                     .background { if panel.hidesOnOutsideClick(workspace.library.preferences) { OutsideClick { ui.panel = nil } } }
-                    .padding(12)
                     .onExitCommand { ui.panel = nil }
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .animation(Motion.layout, value: panel)
     }
 }
 
@@ -542,13 +549,14 @@ private struct FluidDrawer: View {
     }
 
     private static let order: [UIState.Panel] = [.health, .forwards, .files]
+    static func width(_ panel: UIState.Panel?) -> CGFloat { panel == .health ? 340 : 388 }
 
     var body: some View {
         ZStack(alignment: .top) {
             PanelContent(panel: shown, server: server, session: session).id(shown)
                 .transition(.asymmetric(insertion: shift(isForward ? 1 : -1), removal: shift(isForward ? -1 : 1)))
         }
-        .frame(width: shown == .health ? 340 : 388)
+        .frame(width: Self.width(shown))
         .onChange(of: panel) { old, new in
             isForward = (Self.order.firstIndex(of: new) ?? 0) > (Self.order.firstIndex(of: old) ?? 0)
             DispatchQueue.main.async { withAnimation(Motion.layout) { shown = new } }

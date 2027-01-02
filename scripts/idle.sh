@@ -5,16 +5,17 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build/shots
 : > build/idle.txt
+swiftc -O scripts/usage.swift -o build/usage || exit 1
 
 masters() { pgrep -f 'ssh .*-M -S' | wc -l; }
 # ps 给的是累计 CPU 时间，写法是 [时:]分:秒.百分秒。
 seconds() { ps -o cputime= -p "$1" | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; print s }'; }
 
 measure() { # 主题 前台还是后台
-  local a=$(seconds "$app") w=$(seconds "$screen") span=20
+  local a=$(seconds "$app") w=$(seconds "$screen") d=$(build/usage "$app" | cut -d' ' -f1) span=20
   sleep $span
-  awk -v n="$1 $2" -v a="$a" -v b="$(seconds "$app")" -v w="$w" -v x="$(seconds "$screen")" -v t=$span \
-    'BEGIN { printf "空闲 %s：Swell %.1f%%，WindowServer %.1f%%\n", n, (b - a) / t * 100, (x - w) / t * 100 }' | tee -a build/idle.txt
+  awk -v n="$1 $2" -v a="$a" -v b="$(seconds "$app")" -v w="$w" -v x="$(seconds "$screen")" -v d="$d" -v e="$(build/usage "$app" | cut -d' ' -f1)" -v t=$span \
+    'BEGIN { printf "空闲 %s：Swell %.1f%%，WindowServer %.1f%%，写盘 %.0f KB\n", n, (b - a) / t * 100, (x - w) / t * 100, (e - d) / 1024 }' | tee -a build/idle.txt
   sample "$app" 5 -file "build/shots/idle-$1-$2.txt" > /dev/null 2>&1
 }
 

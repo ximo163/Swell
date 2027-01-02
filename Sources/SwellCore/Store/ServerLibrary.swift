@@ -48,6 +48,8 @@ private final class ConfigWriter: Sendable {
     private let queue = DispatchQueue(label: "swell.config", qos: .userInitiated)
     /// 还没写的那一份。来得比写得快时，只写最后一份。
     private let waiting = Locked<SwellConfig?>(nil)
+    /// 盘上现在的那一份。内容没变就不写。
+    private let written = Locked<SwellConfig?>(nil)
 
     init(_ storage: ConfigStorage) { self.storage = storage }
 
@@ -57,13 +59,14 @@ private final class ConfigWriter: Sendable {
             return waiting != nil
         }
         if isQueued { return }
-        queue.async { [storage, waiting] in
+        queue.async { [storage, waiting, written] in
             guard let config = waiting.with({ waiting in
                 defer { waiting = nil }
                 return waiting
-            }) else { return }
+            }), written.with({ $0 }) != config else { return }
             do {
                 try storage.save(config)
+                written.with { $0 = config }
                 done(nil)
             } catch {
                 done(error)
